@@ -25,9 +25,9 @@ from typing import Literal, Optional
 import geopandas as gpd
 import pandas as pd
 import shapely
-from shapely.geometry import box, mapping, shape as shapely_shape
+from shapely.geometry import box, mapping, Point, shape as shapely_shape
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
@@ -83,6 +83,10 @@ ALKIS_NUTZARTEN = [
     ("Sport-, Freizeit- und Erholungsfläche", "sport_freizeit_erholung"),
     ("Wohnbaufläche", "wohnbauflaeche"),
 ]
+# Fuer die Netzbezogene Auswertung ohne Friedhof (auf Nutzerwunsch) -- die
+# Segmentierung (nutzart_<slug>-Flags im Kanten-Popup) nutzt weiterhin die
+# vollstaendige ALKIS_NUTZARTEN-Liste oben, unveraendert.
+ALKIS_NUTZARTEN_AUSWERTUNG = [t for t in ALKIS_NUTZARTEN if t[1] != "friedhof"]
 _WAHR_WERTE = {"true", "t", "1", "yes", "ja"}
 
 
@@ -402,6 +406,120 @@ def export_gpkg(req: SegmentierungRequest):
     )
 
 
+class PunkteExportRequest(BaseModel):
+    zentralitaeten: list[Zentralitaet] = []
+    anbindungspunkte: list[Anbindungspunkt] = []
+
+
+@app.post("/api/export/punkte")
+def export_punkte(req: PunkteExportRequest):
+    """Exportiert die aktuell erfassten Innergemeindlichen Zentralitaeten und
+    Anbindungspunkte als GeoPackage mit den Layern "zentralitaeten"/
+    "anbindungspunkte" -- exakt das Eingabeformat, das
+    core/netzbildung_batch.py per --zentralitaeten/--anbindungspunkte
+    erwartet (siehe CLAUDE.md-Beispielaufruf), damit die Datei sich auch
+    ausserhalb der Web-App weiterverwenden laesst (CLI, QGIS-Plugin)."""
+    if not req.zentralitaeten and not req.anbindungspunkte:
+        raise HTTPException(400, "Keine Innergemeindlichen Zentralitäten oder Anbindungspunkte zum Exportieren.")
+
+    tmpdir = tempfile.mkdtemp(prefix="lkw_punkte_export_")
+    path = Path(tmpdir) / "lkw_punkte.gpkg"
+
+    if req.zentralitaeten:
+        gdf = gpd.GeoDataFrame(
+            [{"id": i, "name": p.name, "hierarchiestufe": p.hierarchiestufe} for i, p in enumerate(req.zentralitaeten, start=1)],
+            geometry=[Point(p.lon, p.lat) for p in req.zentralitaeten],
+            crs="EPSG:4326",
+        )
+        gdf.to_file(path, layer="zentralitaeten", driver="GPKG")
+
+    if req.anbindungspunkte:
+        gdf = gpd.GeoDataFrame(
+            [{"id": i, "name": p.name, "strassenklasse": p.strassenklasse} for i, p in enumerate(req.anbindungspunkte, start=1)],
+            geometry=[Point(p.lon, p.lat) for p in req.anbindungspunkte],
+            crs="EPSG:4326",
+        )
+        gdf.to_file(path, layer="anbindungspunkte", driver="GPKG", mode="a" if req.zentralitaeten else "w")
+
+    return FileResponse(
+        path,
+        media_type="application/geopackage+sqlite3",
+        filename="lkw_punkte.gpkg",
+        background=BackgroundTask(shutil.rmtree, tmpdir, ignore_errors=True),
+    )
+
+
+@app.post("/api/import/punkte")
+async def import_punkte(datei: UploadFile = File(...)):
+    """Liest eine hochgeladene GeoPackage-Datei mit den Layern
+    "zentralitaeten"/"anbindungspunkte" (siehe export_punkte oben, dasselbe
+    Format wie core/netzbildung_batch.py) und liefert die enthaltenen Punkte
+    als JSON zurueck -- das Frontend erfasst sie darauf wie per Kartenklick."""
+    with tempfile.TemporaryDirectory(prefix="lkw_punkte_import_") as tmpdir:
+        pfad = Path(tmpdir) / "hochgeladen.gpkg"
+        inhalt = await datei.read()
+        with open(pfad, "wb") as f:
+            f.write(inhalt)
+
+        try:
+            vorhandene_layer = set(gpd.list_layers(pfad)["name"])
+        except Exception as e:
+            raise HTTPException(400, "Datei konnte nicht als GeoPackage gelesen werden: {0}".format(e))
+
+        zentralitaeten = []
+        if "zentralitaeten" in vorhandene_layer:
+            gdf = gpd.read_file(pfad, layer="zentralitaeten")
+            if gdf.crs is None:
+                raise HTTPException(400, "Layer 'zentralitaeten' hat kein CRS gesetzt.")
+            gdf = gdf.to_crs(epsg=4326)
+            for idx, row in gdf.iterrows():
+                if row.geometry is None or row.geometry.is_empty:
+                    continue
+                hierarchiestufe = row.get("hierarchiestufe")
+                if hierarchiestufe not in HIERARCHIESTUFEN:
+                    raise HTTPException(
+                        400,
+                        "Layer 'zentralitaeten', Objekt {0}: ungültiger Wert '{1}' im Feld 'hierarchiestufe' (erlaubt: {2}).".format(
+                            idx, hierarchiestufe, HIERARCHIESTUFEN
+                        ),
+                    )
+                zentralitaeten.append({
+                    "name": str(row.get("name") or ""),
+                    "hierarchiestufe": hierarchiestufe,
+                    "lon": row.geometry.x,
+                    "lat": row.geometry.y,
+                })
+
+        anbindungspunkte = []
+        if "anbindungspunkte" in vorhandene_layer:
+            gdf = gpd.read_file(pfad, layer="anbindungspunkte")
+            if gdf.crs is None:
+                raise HTTPException(400, "Layer 'anbindungspunkte' hat kein CRS gesetzt.")
+            gdf = gdf.to_crs(epsg=4326)
+            for idx, row in gdf.iterrows():
+                if row.geometry is None or row.geometry.is_empty:
+                    continue
+                strassenklasse = row.get("strassenklasse")
+                if strassenklasse not in STRASSENKLASSEN:
+                    raise HTTPException(
+                        400,
+                        "Layer 'anbindungspunkte', Objekt {0}: ungültiger Wert '{1}' im Feld 'strassenklasse' (erlaubt: {2}).".format(
+                            idx, strassenklasse, STRASSENKLASSEN
+                        ),
+                    )
+                anbindungspunkte.append({
+                    "name": str(row.get("name") or ""),
+                    "strassenklasse": strassenklasse,
+                    "lon": row.geometry.x,
+                    "lat": row.geometry.y,
+                })
+
+    if not zentralitaeten and not anbindungspunkte:
+        raise HTTPException(400, "Kein Layer 'zentralitaeten' oder 'anbindungspunkte' mit gültigen Objekten in der Datei gefunden.")
+
+    return {"zentralitaeten": zentralitaeten, "anbindungspunkte": anbindungspunkte}
+
+
 @app.post("/api/auswertung/verbindungsbezogen")
 def auswertung_verbindungsbezogen(req: SegmentierungRequest):
     """Portiert aus auswertung_dialog.py::_saq_verteilung -- Verteilung der
@@ -534,7 +652,7 @@ def auswertung_netzbezogen(req: SegmentierungRequest):
         ["Länge Gesamtnetz (km)"] + ["{0:.2f}".format(kennzahlen[nz]["gesamt_km"]) for nz in netzzustaende],
         ["Länge sensibles Netz (km)"] + ["{0:.2f}".format(kennzahlen[nz]["sensibel_km"]) for nz in netzzustaende],
     ]
-    for name, slug in ALKIS_NUTZARTEN:
+    for name, slug in ALKIS_NUTZARTEN_AUSWERTUNG:
         row = ["Nutzart: {0} (Anzahl)".format(name)]
         for nz in netzzustaende:
             row.append(str(kennzahlen[nz]["nutzart_counts"][slug]))
@@ -566,7 +684,7 @@ def auswertung_netzbezogen(req: SegmentierungRequest):
         sensibel_row.append("{0:.1f}".format(anteil))
     rows_relativ.append(sensibel_row)
 
-    for name, slug in ALKIS_NUTZARTEN:
+    for name, slug in ALKIS_NUTZARTEN_AUSWERTUNG:
         row = ["Nutzart: {0} (Anteil %)".format(name)]
         for nz in netzzustaende:
             anzahl_kanten = kennzahlen[nz]["anzahl_kanten"]
@@ -608,7 +726,7 @@ def auswertung_netzbezogen(req: SegmentierungRequest):
 @app.post("/api/netzbildung")
 def netzbildung(req: NetzbildungRequest):
     if not req.zentralitaeten:
-        raise HTTPException(400, "Mindestens eine Zentralität erforderlich.")
+        raise HTTPException(400, "Mindestens eine Innergemeindliche Zentralität erforderlich.")
     if not req.anbindungspunkte:
         raise HTTPException(400, "Mindestens ein Anbindungspunkt erforderlich.")
     if req.mode == "planfall" and req.vorgabe_saq is None:
@@ -685,7 +803,7 @@ def verflechtungsmatrix(req: VerflechtungsmatrixRequest):
     Ruft build_verflechtungsmatrix() direkt auf (kein Subprozess/GraphHopper
     noetig, relations.py ist bewusst dependency-frei -- siehe Import oben)."""
     if not req.zentralitaeten:
-        raise HTTPException(400, "Mindestens eine Zentralität erforderlich.")
+        raise HTTPException(400, "Mindestens eine Innergemeindliche Zentralität erforderlich.")
     if not req.anbindungspunkte:
         raise HTTPException(400, "Mindestens ein Anbindungspunkt erforderlich.")
     if not (req.include_quell_ziel or req.include_binnen or req.include_durchgang):

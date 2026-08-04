@@ -265,7 +265,7 @@ map.on("click", (e) => {
   const kind = currentCaptureMode();
   const field = categoryFieldFor(kind);
   const options = categoryOptionsFor(kind);
-  const label = kind === "zentralitaet" ? "Zentralität" : "Anbindungspunkt";
+  const label = kind === "zentralitaet" ? "Innergemeindliche Zentralität" : "Anbindungspunkt";
 
   const container = document.createElement("div");
   const form = document.createElement("form");
@@ -451,7 +451,7 @@ function updateVerflechtungsmatrix() {
 
   if (state.zentralitaeten.length === 0 || state.anbindungspunkte.length === 0) {
     map.setLayoutProperty(VERFLECHTUNGSMATRIX_LAYER_ID, "visibility", "none");
-    hint.textContent = "Mindestens eine Zentralität und ein Anbindungspunkt erforderlich.";
+    hint.textContent = "Mindestens eine Innergemeindliche Zentralität und ein Anbindungspunkt erforderlich.";
     return;
   }
 
@@ -560,11 +560,11 @@ function diagrammLegende(namen) {
 // Gruppiertes Balkendiagramm: eine Kategorie-Gruppe je Eintrag in
 // `kategorien`, je Gruppe ein Balken pro Serie (serien[].werte gleicher
 // Laenge wie kategorien). Passend fuer Verbindungsbezogen (Kategorien =
-// SAQ-Stufen, Serien = Netzzustaende). `einheit` (z. B. "%") wird an
-// Y-Achsen-Maximum, Balken-Wertelabel und Tooltip angehaengt -- ohne das war
-// absolut vs. relativ bei nur einer dominanten Kategorie nicht zu
-// unterscheiden, weil beide Ansichten auf dieselbe Balkenhoehe normalisieren
-// und nirgends eine Zahl sichtbar war (nur im Tooltip beim Hover).
+// SAQ-Stufen, Serien = Netzzustaende). `einheit` (z. B. "%") wird an jedem
+// Y-Achsen-Tick und im Tooltip angehaengt. Bewusst KEIN Wertelabel je Balken
+// (zu unruhig bei vielen Serien) -- stattdessen mehrere Y-Achsen-Ticks mit
+// Gitterlinien, damit Balkenhoehen trotzdem ablesbar bleiben; genaue Werte
+// weiterhin per Hover-Tooltip.
 function renderGruppiertesBalkendiagramm(container, kategorien, serien, einheit) {
   if (!serien || serien.length === 0 || !kategorien || kategorien.length === 0) {
     container.innerHTML = "";
@@ -591,10 +591,6 @@ function renderGruppiertesBalkendiagramm(container, kategorien, serien, einheit)
       const x = marginLeft + ki * gruppenBreite + 3 + si * balkenBreite;
       const y = marginTop + plotH - barH;
       balken += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(0, balkenBreite - 1).toFixed(1)}" height="${Math.max(0, barH).toFixed(1)}" rx="2" fill="${diagrammFarbeFuer(si)}"><title>${escapeHtml(serie.name)}, ${escapeHtml(String(kat))}: ${wert}${einheitSuffix}</title></rect>`;
-      if (wert > 0) {
-        const labelY = Math.max(marginTop + 6, y - 2);
-        balken += `<text x="${(x + (balkenBreite - 1) / 2).toFixed(1)}" y="${labelY.toFixed(1)}" font-size="7" text-anchor="middle" fill="#52514e">${wert}${einheitSuffix}</text>`;
-      }
     });
   });
 
@@ -604,9 +600,22 @@ function renderGruppiertesBalkendiagramm(container, kategorien, serien, einheit)
     xBeschriftung += `<text x="${x.toFixed(1)}" y="${height - marginBottom + 11}" font-size="9" text-anchor="middle" fill="#52514e">${escapeHtml(String(kat))}</text>`;
   });
 
+  // 5 Ticks (0/25/50/75/100 % von maxWert) statt vorher nur 0 und Maximum --
+  // mit Gitterlinien, damit Balkenhoehen auch ohne Wertelabel gut ablesbar
+  // sind.
+  const TICK_ANTEILE = [0, 0.25, 0.5, 0.75, 1];
+  let yAchse = "";
+  TICK_ANTEILE.forEach((anteil) => {
+    const tickWert = maxWert * anteil;
+    const y = marginTop + plotH - anteil * plotH;
+    const tickText = Number.isInteger(tickWert) ? String(tickWert) : tickWert.toFixed(1);
+    yAchse += `<text x="${(marginLeft - 3).toFixed(1)}" y="${(y + 3).toFixed(1)}" font-size="7" text-anchor="end" fill="#52514e">${tickText}${einheitSuffix}</text>`;
+    if (anteil > 0) {
+      yAchse += `<line x1="${marginLeft}" y1="${y.toFixed(1)}" x2="${width - marginRight}" y2="${y.toFixed(1)}" stroke="#e5e4dc" stroke-width="1"/>`;
+    }
+  });
+
   const basislinie = `<line x1="${marginLeft}" y1="${marginTop + plotH}" x2="${width - marginRight}" y2="${marginTop + plotH}" stroke="#c3c2b7" stroke-width="1"/>`;
-  const yAchse = `<text x="${marginLeft - 3}" y="${marginTop + plotH + 3}" font-size="8" text-anchor="end" fill="#52514e">0</text>`
-    + `<text x="${marginLeft - 3}" y="${marginTop + 7}" font-size="8" text-anchor="end" fill="#52514e">${maxWert}${einheitSuffix}</text>`;
 
   container.innerHTML = `<svg viewBox="0 0 ${width} ${height}" width="100%" style="max-width:${width}px; display:block;">${basislinie}${yAchse}${balken}${xBeschriftung}</svg>${diagrammLegende(serien.map((s) => s.name))}`;
 }
@@ -676,6 +685,56 @@ function downloadBlobResponse(response, fallbackFilename) {
     URL.revokeObjectURL(url);
   });
 }
+
+document.getElementById("punkte-gpkg-export-btn").addEventListener("click", () => {
+  const hint = document.getElementById("punkte-gpkg-export-hint");
+  if (state.zentralitaeten.length === 0 && state.anbindungspunkte.length === 0) {
+    hint.textContent = "Keine Innergemeindlichen Zentralitäten oder Anbindungspunkte erfasst.";
+    return;
+  }
+  hint.textContent = "Exportiere...";
+  fetch("/api/export/punkte", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      zentralitaeten: state.zentralitaeten.map((p) => ({ name: p.name, hierarchiestufe: p.hierarchiestufe, lon: p.lon, lat: p.lat })),
+      anbindungspunkte: state.anbindungspunkte.map((p) => ({ name: p.name, strassenklasse: p.strassenklasse, lon: p.lon, lat: p.lat })),
+    }),
+  })
+    .then((r) => {
+      if (!r.ok) return r.json().then((data) => { throw new Error(data.detail || "Unbekannter Fehler."); });
+      return downloadBlobResponse(r, "lkw_punkte.gpkg");
+    })
+    .then(() => { hint.textContent = ""; })
+    .catch((err) => { hint.textContent = String(err.message || err); });
+});
+
+// Import ergaenzt die aktuell erfassten Punkte (kein Ersetzen) -- einfacher
+// und weniger ueberraschend als ein stilles Verwerfen des bisherigen Stands;
+// nicht mehr benoetigte alte Punkte koennen einzeln ueber die Listen entfernt
+// werden.
+document.getElementById("punkte-gpkg-import-input").addEventListener("change", (ev) => {
+  const hint = document.getElementById("punkte-gpkg-import-hint");
+  const datei = ev.target.files[0];
+  if (!datei) return;
+  hint.textContent = "Importiere...";
+  const formData = new FormData();
+  formData.append("datei", datei);
+  fetch("/api/import/punkte", { method: "POST", body: formData })
+    .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
+    .then(({ ok, data }) => {
+      if (!ok) throw new Error(data.detail || "Unbekannter Fehler.");
+      data.zentralitaeten.forEach((p) => addPoint("zentralitaet", p.name, p.hierarchiestufe, p.lon, p.lat));
+      data.anbindungspunkte.forEach((p) => addPoint("anbindungspunkt", p.name, p.strassenklasse, p.lon, p.lat));
+      hint.textContent = `${data.zentralitaeten.length} Innergemeindliche Zentralität(en) und ${data.anbindungspunkte.length} Anbindungspunkt(e) importiert.`;
+    })
+    .catch((err) => {
+      hint.textContent = String(err.message || err);
+    })
+    .finally(() => {
+      ev.target.value = "";
+    });
+});
 
 // Momentaufnahme wie Segmentierung/Auswertung (siehe dortige Kommentare): exportiert
 // die zum Klick-Zeitpunkt angehakten Ergebnisnetze, nicht reaktiv an spaetere
@@ -1108,7 +1167,7 @@ function ensureSegmentierungLayer() {
     filter: ["==", ["get", "osm_id"], -1],
     layout: { visibility: "none", "line-join": "round", "line-cap": "round" },
     paint: {
-      "line-color": "#ffcc00",
+      "line-color": "#000000",
       "line-width": ["+", ["match", ["get", "vfs"], "I", VFS_LINE_WIDTH_PX.I, "II", VFS_LINE_WIDTH_PX.II, "III", VFS_LINE_WIDTH_PX.III, "IV", VFS_LINE_WIDTH_PX.IV, 2.5], 3],
     },
   });
@@ -1255,7 +1314,7 @@ setupAuswertungBox({
 
 document.getElementById("berechnen-btn").addEventListener("click", async () => {
   if (state.zentralitaeten.length === 0) {
-    setStatus("Mindestens eine Zentralität erforderlich.", "error");
+    setStatus("Mindestens eine Innergemeindliche Zentralität erforderlich.", "error");
     return;
   }
   if (state.anbindungspunkte.length === 0) {
@@ -1316,6 +1375,11 @@ document.getElementById("berechnen-btn").addEventListener("click", async () => {
   } finally {
     document.getElementById("berechnen-btn").disabled = false;
   }
+});
+
+document.getElementById("quellenangabe-btn").addEventListener("click", () => {
+  const popup = document.getElementById("quellenangabe-popup");
+  popup.style.display = popup.style.display === "none" ? "" : "none";
 });
 
 renderLists();
