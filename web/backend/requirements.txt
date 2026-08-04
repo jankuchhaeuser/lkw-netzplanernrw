@@ -1,0 +1,9 @@
+requests
+numpy
+polyline
+geopandas
+pyogrio
+pandas
+shapely
+fastapi
+uvicorn[standard]

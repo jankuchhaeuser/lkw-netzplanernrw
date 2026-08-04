@@ -1,0 +1,1323 @@
+// Lkw-NetzplanerNRW -- Web-Frontend (Netzbildung fuer eine kleine
+// Verflechtungsmatrix). Kein Build-Tooling, reines MapLibre GL JS.
+
+// VFS-Linienbreite 1:1 aus lkw_netzplanung_dialog.py uebernommen (VFS_LINE_WIDTH,
+// dort in mm) auf Pixel skaliert -- zeigt weiterhin die Netzhierarchie ueber
+// die Breite. Die Farbe zeigt stattdessen den Netzzustand (siehe
+// NETZZUSTAND_FARBEN unten), da bei mehreren gleichzeitig angehakten
+// Ergebnisnetzen sonst nicht erkennbar ist, welche Linie zu welchem Lauf gehoert.
+const VFS_LINE_WIDTH_PX = { I: 4.8, II: 3.0, III: 1.8, IV: 0.8 };
+
+// Feste Farbzuordnung je Netzzustand (Nullfall + Planfall je Ziel-SAQ A-F),
+// gemeinsam genutzt fuer die Ergebnis-Linien und die Netzsegmentierung, damit
+// beide Ebenen konsistent lesbar sind. Schluessel entsprechen den Werten von
+// vorgabe_saq_iterationsschritt ("nullfall"/"planfall_a".."planfall_f").
+const NETZZUSTAND_FARBEN = {
+  nullfall: "#000000",
+  planfall_a: "#e6194b",
+  planfall_b: "#f58231",
+  planfall_c: "#3cb44b",
+  planfall_d: "#4363d8",
+  planfall_e: "#911eb4",
+  planfall_f: "#42d4f4",
+};
+const NETZZUSTAND_FARBE_FALLBACK = "#999999";
+
+function netzzustandLabelFor(key) {
+  if (key === "nullfall") return "Nullfall";
+  return `Planfall (Ziel SAQ ${key.split("_")[1].toUpperCase()})`;
+}
+
+// Baut eine MapLibre-match-Expression Netzzustand -> Farbe. Fuer die
+// Segmentierung (ein Feature je Netzzustand+OSM-Kante, unabhaengig davon, wie
+// viele Laeufe mit demselben Netzzustand beigetragen haben -- der Server
+// gruppiert rein nach vorgabe_saq_iterationsschritt, kennt einzelne Laeufe
+// nicht). Fuer die Ergebnis-Linien wird stattdessen pro Lauf eine eigene
+// Farbe vergeben, siehe ergebnisFarbeFuer()/`__farbe` weiter unten -- sonst
+// waeren zwei Laeufe mit demselben Netzzustand (z. B. zweimal "Nullfall")
+// farblich nicht unterscheidbar, und ein Aus-/Anhaken in der Liste wuerde auf
+// der Karte keinen sichtbaren Unterschied machen, obwohl es technisch wirkt.
+function netzzustandFarbeExpression(propertyName) {
+  const pairs = [];
+  Object.keys(NETZZUSTAND_FARBEN).forEach((key) => {
+    pairs.push(propertyName === "netzzustand" ? netzzustandLabelFor(key) : key, NETZZUSTAND_FARBEN[key]);
+  });
+  return ["match", ["get", propertyName], ...pairs, NETZZUSTAND_FARBE_FALLBACK];
+}
+
+// Hellt (amount > 0) oder verdunkelt (amount < 0) eine #rrggbb-Farbe um den
+// angegebenen Anteil (0..1) in Richtung Weiss/Schwarz.
+function hexSchattierung(hex, amount) {
+  const num = parseInt(hex.slice(1), 16);
+  const kanal = (shift) => {
+    const c = (num >> shift) & 0xff;
+    const ziel = amount >= 0 ? 255 : 0;
+    return Math.round(c + (ziel - c) * Math.abs(amount));
+  };
+  return "#" + [16, 8, 0].map((shift) => kanal(shift).toString(16).padStart(2, "0")).join("");
+}
+
+// Variantenfolge fuer mehrere Laeufe desselben Netzzustands: erster Lauf
+// unveraendert, danach abwechselnd heller/dunkler in wachsenden Schritten.
+const FARB_VARIANTEN = [0, 0.35, -0.35, 0.6, -0.6];
+
+function ergebnisFarbeFuer(netzzustandKey, wiederholungsIndex) {
+  const basis = NETZZUSTAND_FARBEN[netzzustandKey] || NETZZUSTAND_FARBE_FALLBACK;
+  const variante = FARB_VARIANTEN[wiederholungsIndex % FARB_VARIANTEN.length];
+  return variante === 0 ? basis : hexSchattierung(basis, variante);
+}
+
+const CAPTURE_COLORS = { zentralitaet: "#d7191c", anbindungspunkt: "#2c7bb6" };
+
+const OSM_NETZ_SOURCE_ID = "osm-netz";
+const OSM_NETZ_LINE_LAYER_ID = "osm-netz-linien";
+const OSM_NETZ_LABEL_LAYER_ID = "osm-netz-beschriftung";
+const OSM_NETZ_MIN_ZOOM = 13;
+
+const RESULT_SOURCE_ID = "ergebnis";
+const RESULT_LAYER_ID = "ergebnis-linien";
+
+const SEGMENTIERUNG_SOURCE_ID = "segmentierung";
+const SEGMENTIERUNG_LINE_LAYER_ID = "segmentierung-linien";
+const SEGMENTIERUNG_HERVORHEBUNG_LAYER_ID = "segmentierung-hervorhebung";
+
+const VERFLECHTUNGSMATRIX_SOURCE_ID = "verflechtungsmatrix";
+const VERFLECHTUNGSMATRIX_LAYER_ID = "verflechtungsmatrix-linien";
+// 1:1 aus VERKEHRSART_FARBEN in lkw_netzplanung_dialog.py uebernommen, damit
+// die Web-Vorschau farblich zur Plugin-Vorschau passt.
+const VERKEHRSART_FARBEN = { quell_ziel: "#1f78b4", binnen: "#33a02c", durchgang: "#6a3d9a" };
+
+// Feste Stapelreihenfolge (unten -> oben), unabhaengig davon, in welcher
+// Reihenfolge die Layer lazy angelegt werden (siehe addLayerOrdered()).
+const LAYER_STACK_ORDER = [
+  SEGMENTIERUNG_LINE_LAYER_ID, SEGMENTIERUNG_HERVORHEBUNG_LAYER_ID,
+  OSM_NETZ_LINE_LAYER_ID, OSM_NETZ_LABEL_LAYER_ID, VERFLECHTUNGSMATRIX_LAYER_ID, RESULT_LAYER_ID,
+];
+
+function addLayerOrdered(layerSpec) {
+  const idx = LAYER_STACK_ORDER.indexOf(layerSpec.id);
+  let beforeId;
+  for (let i = idx + 1; i < LAYER_STACK_ORDER.length; i++) {
+    if (map.getLayer(LAYER_STACK_ORDER[i])) { beforeId = LAYER_STACK_ORDER[i]; break; }
+  }
+  map.addLayer(layerSpec, beforeId);
+}
+
+const NETZANPASSUNG_AKTION_LABELS = {
+  sperren: "Sperren",
+  geschwindigkeit_begrenzen: "Geschwindigkeit begrenzen",
+  prioritaet_aendern: "Priorität ändern",
+};
+
+const state = {
+  zentralitaeten: [],
+  anbindungspunkte: [],
+  netzanpassungRegeln: [],
+  ergebnisse: [], // { id, label, geojson, visible }
+  config: {
+    hierarchiestufen: ["A", "B", "C", "D"],
+    strassenklassen: ["Bundesstrasse", "Landesstrasse", "Kreisstrasse", "Sonstige_HVS"],
+    saq_options: ["A", "B", "C", "D", "E", "F"],
+    netzanpassung_aktionen: ["sperren", "geschwindigkeit_begrenzen", "prioritaet_aendern"],
+    netzanpassung_aktionen_mit_wert: ["geschwindigkeit_begrenzen", "prioritaet_aendern"],
+  },
+};
+
+const map = new maplibregl.Map({
+  container: "map",
+  style: "https://tiles.openfreemap.org/styles/liberty",
+  center: [7.46, 51.51], // Raum Dortmund, NRW
+  zoom: 8,
+});
+map.addControl(new maplibregl.NavigationControl(), "top-left");
+
+function currentCaptureMode() {
+  return document.querySelector('input[name="capture-mode"]:checked').value;
+}
+
+function categoryFieldFor(kind) {
+  return kind === "zentralitaet" ? "hierarchiestufe" : "strassenklasse";
+}
+
+function categoryOptionsFor(kind) {
+  return kind === "zentralitaet" ? state.config.hierarchiestufen : state.config.strassenklassen;
+}
+
+function addPoint(kind, name, category, lon, lat) {
+  const marker = new maplibregl.Marker({ color: CAPTURE_COLORS[kind] })
+    .setLngLat([lon, lat])
+    .addTo(map);
+  const field = categoryFieldFor(kind);
+  const point = { name, lon, lat, marker };
+  point[field] = category;
+  state[kind === "zentralitaet" ? "zentralitaeten" : "anbindungspunkte"].push(point);
+  renderLists();
+}
+
+function removePoint(kind, index) {
+  const list = kind === "zentralitaet" ? state.zentralitaeten : state.anbindungspunkte;
+  list[index].marker.remove();
+  list.splice(index, 1);
+  renderLists();
+}
+
+function renderLists() {
+  document.getElementById("zentralitaeten-count").textContent = state.zentralitaeten.length;
+  document.getElementById("anbindungspunkte-count").textContent = state.anbindungspunkte.length;
+
+  const zList = document.getElementById("zentralitaeten-list");
+  zList.innerHTML = "";
+  state.zentralitaeten.forEach((p, i) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<span>${escapeHtml(p.name)} (${p.hierarchiestufe})</span>`;
+    const btn = document.createElement("button");
+    btn.textContent = "×";
+    btn.onclick = () => removePoint("zentralitaet", i);
+    li.appendChild(btn);
+    zList.appendChild(li);
+  });
+
+  const aList = document.getElementById("anbindungspunkte-list");
+  aList.innerHTML = "";
+  state.anbindungspunkte.forEach((p, i) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<span>${escapeHtml(p.name)} (${p.strassenklasse})</span>`;
+    const btn = document.createElement("button");
+    btn.textContent = "×";
+    btn.onclick = () => removePoint("anbindungspunkt", i);
+    li.appendChild(btn);
+    aList.appendChild(li);
+  });
+}
+
+function renderNetzanpassungList() {
+  const list = document.getElementById("netzanpassung-list");
+  list.innerHTML = "";
+  state.netzanpassungRegeln.forEach((regel, i) => {
+    const li = document.createElement("li");
+    const aktionLabel = NETZANPASSUNG_AKTION_LABELS[regel.aktion] || regel.aktion;
+    const wertText = regel.wert !== null && regel.wert !== undefined ? ` = ${regel.wert}` : "";
+    li.innerHTML = `<span>${escapeHtml(regel.osm_ids.join(", "))}: ${escapeHtml(aktionLabel)}${escapeHtml(wertText)}</span>`;
+    const btn = document.createElement("button");
+    btn.textContent = "×";
+    btn.onclick = () => {
+      state.netzanpassungRegeln.splice(i, 1);
+      renderNetzanpassungList();
+    };
+    li.appendChild(btn);
+    list.appendChild(li);
+  });
+}
+
+function populateNetzanpassungAktionSelect() {
+  const select = document.getElementById("netzanpassung-aktion");
+  select.innerHTML = state.config.netzanpassung_aktionen
+    .map((a) => `<option value="${a}">${NETZANPASSUNG_AKTION_LABELS[a] || a}</option>`)
+    .join("");
+  updateNetzanpassungWertEnabled();
+}
+
+function updateNetzanpassungWertEnabled() {
+  const aktion = document.getElementById("netzanpassung-aktion").value;
+  document.getElementById("netzanpassung-wert").disabled = !state.config.netzanpassung_aktionen_mit_wert.includes(aktion);
+}
+
+document.getElementById("netzanpassung-aktion").addEventListener("change", updateNetzanpassungWertEnabled);
+
+document.getElementById("netzanpassung-add-btn").addEventListener("click", () => {
+  const idsRaw = document.getElementById("netzanpassung-osm-ids").value;
+  const osmIds = idsRaw.split(",").map((s) => s.trim()).filter((s) => s.length > 0).map((s) => parseInt(s, 10));
+  if (osmIds.length === 0 || osmIds.some((id) => Number.isNaN(id))) {
+    setStatus("Bitte mindestens eine gültige OSM-Way-ID (kommagetrennt) angeben.", "error");
+    return;
+  }
+  const aktion = document.getElementById("netzanpassung-aktion").value;
+  const wertRaw = document.getElementById("netzanpassung-wert").value;
+  const wertErforderlich = state.config.netzanpassung_aktionen_mit_wert.includes(aktion);
+  if (wertErforderlich && wertRaw === "") {
+    setStatus(`Aktion "${NETZANPASSUNG_AKTION_LABELS[aktion] || aktion}" erfordert einen Wert.`, "error");
+    return;
+  }
+  state.netzanpassungRegeln.push({
+    osm_ids: osmIds,
+    aktion,
+    wert: wertErforderlich ? parseFloat(wertRaw) : null,
+  });
+  renderNetzanpassungList();
+  document.getElementById("netzanpassung-osm-ids").value = "";
+  document.getElementById("netzanpassung-wert").value = "";
+  setStatus("", "");
+});
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function layerVisible(layerId) {
+  return Boolean(map.getLayer(layerId)) && map.getLayoutProperty(layerId, "visibility") === "visible";
+}
+
+map.on("click", (e) => {
+  const overlayLayers = [OSM_NETZ_LINE_LAYER_ID, SEGMENTIERUNG_LINE_LAYER_ID].filter(layerVisible);
+  if (overlayLayers.length > 0 && map.queryRenderedFeatures(e.point, { layers: overlayLayers }).length > 0) {
+    return; // Klick auf eine OSM-Netz-/Segmentierungs-Kante wird vom jeweils dedizierten Handler behandelt.
+  }
+  const kind = currentCaptureMode();
+  const field = categoryFieldFor(kind);
+  const options = categoryOptionsFor(kind);
+  const label = kind === "zentralitaet" ? "Zentralität" : "Anbindungspunkt";
+
+  const container = document.createElement("div");
+  const form = document.createElement("form");
+  form.innerHTML = `
+    <strong>${label} hinzufügen</strong>
+    <label>Name <input type="text" name="name" required autofocus /></label>
+    <label>${field === "hierarchiestufe" ? "Hierarchiestufe" : "Strassenklasse"}
+      <select name="category">${options.map((o) => `<option value="${o}">${o}</option>`).join("")}</select>
+    </label>
+    <button type="submit">Hinzufügen</button>
+  `;
+  container.appendChild(form);
+
+  const popup = new maplibregl.Popup({ closeOnClick: true })
+    .setLngLat(e.lngLat)
+    .setDOMContent(container)
+    .addTo(map);
+
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const name = form.elements["name"].value.trim();
+    const category = form.elements["category"].value;
+    if (!name) return;
+    addPoint(kind, name, category, e.lngLat.lng, e.lngLat.lat);
+    popup.remove();
+  });
+});
+
+function addOsmIdToNetzanpassungField(osmId) {
+  const input = document.getElementById("netzanpassung-osm-ids");
+  const current = input.value.split(",").map((s) => s.trim()).filter((s) => s.length > 0);
+  if (!current.includes(String(osmId))) {
+    current.push(String(osmId));
+  }
+  input.value = current.join(", ");
+}
+
+let osmNetzFetchToken = 0;
+
+function ensureOsmNetzLayer() {
+  if (map.getLayer(OSM_NETZ_LINE_LAYER_ID)) return;
+
+  // Bewusst NICHT im map.on("load", ...)-Handler angelegt: addSource/addLayer
+  // direkt bei "load" liess die Tiles dieser Source in Tests zuverlaessig im
+  // Status "errored" haengen (nichts wurde gerendert). Lazy beim ersten
+  // Gebrauch angelegt -- genau das Muster, das die Ergebnis-Linie (RESULT_SOURCE_ID
+  // in renderResult()) schon zuverlaessig nutzt -- funktioniert einwandfrei.
+  map.addSource(OSM_NETZ_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  map.addLayer({
+    id: OSM_NETZ_LINE_LAYER_ID,
+    type: "line",
+    source: OSM_NETZ_SOURCE_ID,
+    layout: { visibility: "none" },
+    paint: { "line-color": "#888888", "line-width": 1.2 },
+  });
+  map.addLayer({
+    id: OSM_NETZ_LABEL_LAYER_ID,
+    type: "symbol",
+    source: OSM_NETZ_SOURCE_ID,
+    layout: {
+      visibility: "none",
+      "symbol-placement": "line",
+      "text-field": ["to-string", ["get", "osm_id"]],
+      "text-size": 11,
+      // Ohne explizite text-font schlaegt die Glyph-Aufloesung fehl und die
+      // GESAMTE Tile (inkl. der Linien-Layer, gleiche Source) landet im
+      // Status "errored" -- verifiziert, kein kosmetisches Detail. Muss zu
+      // einem Font passen, den der aktuelle Kartenstil per "glyphs"-URL
+      // tatsaechlich bereitstellt (OpenFreeMap "liberty": Noto Sans *).
+      "text-font": ["Noto Sans Regular"],
+    },
+    paint: { "text-color": "#333333", "text-halo-color": "#ffffff", "text-halo-width": 1.2 },
+  });
+
+  map.on("mouseenter", OSM_NETZ_LINE_LAYER_ID, () => { map.getCanvas().style.cursor = "pointer"; });
+  map.on("mouseleave", OSM_NETZ_LINE_LAYER_ID, () => { map.getCanvas().style.cursor = ""; });
+  map.on("click", OSM_NETZ_LINE_LAYER_ID, (e) => {
+    if (!e.features || e.features.length === 0) return;
+    const osmId = e.features[0].properties.osm_id;
+    addOsmIdToNetzanpassungField(osmId);
+    setStatus(`OSM-Way-ID ${osmId} zur Netzanpassung hinzugefügt.`, "ok");
+  });
+}
+
+function updateOsmNetz() {
+  const hint = document.getElementById("osm-netz-hint");
+  const enabled = document.getElementById("osm-netz-toggle").checked;
+
+  ensureOsmNetzLayer();
+
+  if (!enabled) {
+    map.setLayoutProperty(OSM_NETZ_LINE_LAYER_ID, "visibility", "none");
+    map.setLayoutProperty(OSM_NETZ_LABEL_LAYER_ID, "visibility", "none");
+    hint.textContent = "";
+    return;
+  }
+
+  if (map.getZoom() < OSM_NETZ_MIN_ZOOM) {
+    map.setLayoutProperty(OSM_NETZ_LINE_LAYER_ID, "visibility", "none");
+    map.setLayoutProperty(OSM_NETZ_LABEL_LAYER_ID, "visibility", "none");
+    hint.textContent = "Bitte weiter in die Karte reinzoomen, um OSM-Way-IDs zu sehen.";
+    return;
+  }
+
+  map.setLayoutProperty(OSM_NETZ_LINE_LAYER_ID, "visibility", "visible");
+  map.setLayoutProperty(OSM_NETZ_LABEL_LAYER_ID, "visibility", "visible");
+
+  const b = map.getBounds();
+  const params = new URLSearchParams({
+    min_lon: b.getWest(),
+    min_lat: b.getSouth(),
+    max_lon: b.getEast(),
+    max_lat: b.getNorth(),
+  });
+
+  const token = ++osmNetzFetchToken;
+  fetch(`/api/osm_netz?${params}`)
+    .then((r) => r.json())
+    .then((geojson) => {
+      if (token !== osmNetzFetchToken) return; // veraltete Antwort, Kartenausschnitt hat sich schon geaendert
+      map.getSource(OSM_NETZ_SOURCE_ID).setData(geojson);
+      const count = geojson.features.length;
+      hint.textContent = geojson.truncated
+        ? `${count} Kanten angezeigt (Ausschnitt enthaelt mehr, bitte weiter reinzoomen).`
+        : `${count} Kanten angezeigt.`;
+    })
+    .catch(() => {
+      hint.textContent = "OSM-Netz konnte nicht geladen werden.";
+    });
+}
+
+let osmNetzDebounceTimer = null;
+function updateOsmNetzDebounced() {
+  clearTimeout(osmNetzDebounceTimer);
+  osmNetzDebounceTimer = setTimeout(updateOsmNetz, 300);
+}
+
+document.getElementById("osm-netz-toggle").addEventListener("change", updateOsmNetz);
+map.on("moveend", updateOsmNetzDebounced);
+
+// Vorschau der rohen Verflechtungsmatrix als Luftlinien vor der Umlegung,
+// analog zum "Verflechtungsmatrix anzeigen"-Button im QGIS-Plugin -- eigener
+// Endpunkt (core/relations.py direkt, kein GraphHopper noetig), daher separat
+// vom Berechnen-Ablauf und ohne GraphHopper-Abhaengigkeit nutzbar. Wie
+// Segmentierung/Auswertung eine Momentaufnahme, kein Live-Update bei
+// Aenderung der Punkte/Verkehrsarten -- erneut umschalten zum Aktualisieren.
+let verflechtungsmatrixAktiv = false;
+
+function ensureVerflechtungsmatrixLayer() {
+  if (map.getLayer(VERFLECHTUNGSMATRIX_LAYER_ID)) return;
+  map.addSource(VERFLECHTUNGSMATRIX_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  addLayerOrdered({
+    id: VERFLECHTUNGSMATRIX_LAYER_ID,
+    type: "line",
+    source: VERFLECHTUNGSMATRIX_SOURCE_ID,
+    layout: { visibility: "none", "line-join": "round", "line-cap": "round" },
+    paint: {
+      "line-color": [
+        "match", ["get", "verkehrsart"],
+        "quell_ziel", VERKEHRSART_FARBEN.quell_ziel,
+        "binnen", VERKEHRSART_FARBEN.binnen,
+        "durchgang", VERKEHRSART_FARBEN.durchgang,
+        "#999999",
+      ],
+      "line-width": 1.5,
+      "line-dasharray": [2, 2],
+    },
+  });
+}
+
+function updateVerflechtungsmatrix() {
+  const hint = document.getElementById("verflechtungsmatrix-hint");
+  const btn = document.getElementById("verflechtungsmatrix-btn");
+  ensureVerflechtungsmatrixLayer();
+
+  if (!verflechtungsmatrixAktiv) {
+    map.setLayoutProperty(VERFLECHTUNGSMATRIX_LAYER_ID, "visibility", "none");
+    hint.textContent = "";
+    btn.textContent = "Verflechtungsmatrix anzeigen";
+    return;
+  }
+  btn.textContent = "Verflechtungsmatrix ausblenden";
+
+  if (state.zentralitaeten.length === 0 || state.anbindungspunkte.length === 0) {
+    map.setLayoutProperty(VERFLECHTUNGSMATRIX_LAYER_ID, "visibility", "none");
+    hint.textContent = "Mindestens eine Zentralität und ein Anbindungspunkt erforderlich.";
+    return;
+  }
+
+  hint.textContent = "Berechne...";
+  fetch("/api/verflechtungsmatrix", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      zentralitaeten: state.zentralitaeten.map((p) => ({ name: p.name, hierarchiestufe: p.hierarchiestufe, lon: p.lon, lat: p.lat })),
+      anbindungspunkte: state.anbindungspunkte.map((p) => ({ name: p.name, strassenklasse: p.strassenklasse, lon: p.lon, lat: p.lat })),
+      include_quell_ziel: document.getElementById("include-quell-ziel").checked,
+      include_binnen: document.getElementById("include-binnen").checked,
+      include_durchgang: document.getElementById("include-durchgang").checked,
+    }),
+  })
+    .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
+    .then(({ ok, data }) => {
+      if (!ok) throw new Error(data.detail || "Unbekannter Fehler.");
+      map.getSource(VERFLECHTUNGSMATRIX_SOURCE_ID).setData(data);
+      map.setLayoutProperty(VERFLECHTUNGSMATRIX_LAYER_ID, "visibility", "visible");
+      hint.textContent = `${data.features.length} Relation(en) angezeigt.`;
+    })
+    .catch((err) => {
+      hint.textContent = String(err.message || err);
+    });
+}
+
+document.getElementById("verflechtungsmatrix-btn").addEventListener("click", () => {
+  verflechtungsmatrixAktiv = !verflechtungsmatrixAktiv;
+  updateVerflechtungsmatrix();
+});
+
+document.getElementById("saq-select").innerHTML = state.config.saq_options.map((o) => `<option value="${o}">${o}</option>`).join("");
+document.querySelectorAll('input[name="mode"]').forEach((el) => {
+  el.addEventListener("change", () => {
+    document.getElementById("saq-select").disabled = document.querySelector('input[name="mode"]:checked').value !== "planfall";
+  });
+});
+populateNetzanpassungAktionSelect();
+
+fetch("/api/config")
+  .then((r) => r.json())
+  .then((cfg) => {
+    state.config = cfg;
+    document.getElementById("saq-select").innerHTML = cfg.saq_options.map((o) => `<option value="${o}">${o}</option>`).join("");
+    populateNetzanpassungAktionSelect();
+  })
+  .catch(() => {
+    // Fallback bleiben die eingebauten Default-Kategorien aus state.config.
+  });
+
+function setStatus(text, kind) {
+  const el = document.getElementById("status");
+  el.textContent = text;
+  el.className = kind || "";
+}
+
+// Auswertung/Import & Export ersetzen die Bedienoberflaeche im selben Panel
+// statt in eigenen Browser-Fenstern -- "Hauptfenster" im Sinne des
+// Nutzerwunschs ist eine von drei Ansichten an derselben Stelle, umschaltbar
+// per Nav-Leiste (analog zum bestehenden Absolut/Relativ-Toggle-Muster).
+const ANSICHTEN = ["bedienung", "auswertung", "export"];
+let ansichtAktuell = "bedienung";
+
+function updateAnsicht() {
+  ANSICHTEN.forEach((a) => {
+    document.getElementById(`${a}-ansicht`).style.display = a === ansichtAktuell ? "" : "none";
+    document.getElementById(`nav-${a}-btn`).classList.toggle("modus-aktiv", a === ansichtAktuell);
+  });
+}
+
+ANSICHTEN.forEach((a) => {
+  document.getElementById(`nav-${a}-btn`).addEventListener("click", () => {
+    ansichtAktuell = a;
+    updateAnsicht();
+  });
+});
+
+function renderAuswertungTable(container, headers, rows) {
+  if (!rows || rows.length === 0) {
+    container.innerHTML = "";
+    return;
+  }
+  const thead = `<thead><tr>${headers.map((h) => `<th>${escapeHtml(h)}</th>`).join("")}</tr></thead>`;
+  const tbody = `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join("")}</tr>`).join("")}</tbody>`;
+  container.innerHTML = `<table>${thead}${tbody}</table>`;
+}
+
+// Farbreihenfolge fuer Diagramm-Serien (dataviz-Skill: erste 8 Slots der
+// validierten Standardpalette, freigegeben fuer nebeneinander stehende
+// Balken/Linien in fester, nicht rotierender Reihenfolge). Bewusst eine
+// eigene Palette statt NETZZUSTAND_FARBEN (Kartenfarben) -- letztere ist nie
+// auf Barrierefreiheit (CVD-Abstand) geprueft worden, diese schon.
+const DIAGRAMM_FARBEN = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948"];
+
+function diagrammFarbeFuer(index) {
+  return DIAGRAMM_FARBEN[index % DIAGRAMM_FARBEN.length];
+}
+
+function diagrammLegende(namen) {
+  return `<div class="diagramm-legende">${namen
+    .map((n, i) => `<span class="legende-eintrag"><span class="legende-swatch" style="background:${diagrammFarbeFuer(i)}"></span>${escapeHtml(n)}</span>`)
+    .join("")}</div>`;
+}
+
+// Gruppiertes Balkendiagramm: eine Kategorie-Gruppe je Eintrag in
+// `kategorien`, je Gruppe ein Balken pro Serie (serien[].werte gleicher
+// Laenge wie kategorien). Passend fuer Verbindungsbezogen (Kategorien =
+// SAQ-Stufen, Serien = Netzzustaende). `einheit` (z. B. "%") wird an
+// Y-Achsen-Maximum, Balken-Wertelabel und Tooltip angehaengt -- ohne das war
+// absolut vs. relativ bei nur einer dominanten Kategorie nicht zu
+// unterscheiden, weil beide Ansichten auf dieselbe Balkenhoehe normalisieren
+// und nirgends eine Zahl sichtbar war (nur im Tooltip beim Hover).
+function renderGruppiertesBalkendiagramm(container, kategorien, serien, einheit) {
+  if (!serien || serien.length === 0 || !kategorien || kategorien.length === 0) {
+    container.innerHTML = "";
+    return;
+  }
+  const einheitSuffix = einheit || "";
+  const width = 280;
+  const height = 170;
+  const marginLeft = 26;
+  const marginBottom = 16;
+  const marginTop = 12;
+  const marginRight = 4;
+  const plotW = width - marginLeft - marginRight;
+  const plotH = height - marginTop - marginBottom;
+  const maxWert = Math.max(1, ...serien.flatMap((s) => s.werte));
+  const gruppenBreite = plotW / kategorien.length;
+  const balkenBreite = Math.max(2, (gruppenBreite - 6) / serien.length);
+
+  let balken = "";
+  kategorien.forEach((kat, ki) => {
+    serien.forEach((serie, si) => {
+      const wert = serie.werte[ki] || 0;
+      const barH = (wert / maxWert) * plotH;
+      const x = marginLeft + ki * gruppenBreite + 3 + si * balkenBreite;
+      const y = marginTop + plotH - barH;
+      balken += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(0, balkenBreite - 1).toFixed(1)}" height="${Math.max(0, barH).toFixed(1)}" rx="2" fill="${diagrammFarbeFuer(si)}"><title>${escapeHtml(serie.name)}, ${escapeHtml(String(kat))}: ${wert}${einheitSuffix}</title></rect>`;
+      if (wert > 0) {
+        const labelY = Math.max(marginTop + 6, y - 2);
+        balken += `<text x="${(x + (balkenBreite - 1) / 2).toFixed(1)}" y="${labelY.toFixed(1)}" font-size="7" text-anchor="middle" fill="#52514e">${wert}${einheitSuffix}</text>`;
+      }
+    });
+  });
+
+  let xBeschriftung = "";
+  kategorien.forEach((kat, ki) => {
+    const x = marginLeft + ki * gruppenBreite + gruppenBreite / 2;
+    xBeschriftung += `<text x="${x.toFixed(1)}" y="${height - marginBottom + 11}" font-size="9" text-anchor="middle" fill="#52514e">${escapeHtml(String(kat))}</text>`;
+  });
+
+  const basislinie = `<line x1="${marginLeft}" y1="${marginTop + plotH}" x2="${width - marginRight}" y2="${marginTop + plotH}" stroke="#c3c2b7" stroke-width="1"/>`;
+  const yAchse = `<text x="${marginLeft - 3}" y="${marginTop + plotH + 3}" font-size="8" text-anchor="end" fill="#52514e">0</text>`
+    + `<text x="${marginLeft - 3}" y="${marginTop + 7}" font-size="8" text-anchor="end" fill="#52514e">${maxWert}${einheitSuffix}</text>`;
+
+  container.innerHTML = `<svg viewBox="0 0 ${width} ${height}" width="100%" style="max-width:${width}px; display:block;">${basislinie}${yAchse}${balken}${xBeschriftung}</svg>${diagrammLegende(serien.map((s) => s.name))}`;
+}
+
+// Kleine Vielfache: ein Mini-Balkendiagramm je Kennzahl-Zeile, mit eigener
+// Skala (die Zeilen haben unterschiedliche Einheiten -- km, Anzahl, %, Summe
+// -- ein gemeinsamer Massstab waere irrefuehrend). Passend fuer Netzbezogen.
+function renderKleineVielfache(container, netzzustaende, zeilen) {
+  if (!zeilen || zeilen.length === 0 || !netzzustaende || netzzustaende.length === 0) {
+    container.innerHTML = "";
+    return;
+  }
+  const width = 260;
+  const marginLeft = 4;
+  const wertBreite = 34;
+  const barMaxW = width - marginLeft - wertBreite;
+  const zeilenHoehe = 16;
+
+  let html = "";
+  zeilen.forEach((zeile) => {
+    const maxWert = Math.max(1, ...zeile.werte.map((w) => Math.abs(w)));
+    const height = zeilenHoehe * netzzustaende.length + 4;
+    let balken = "";
+    netzzustaende.forEach((nz, i) => {
+      const wert = zeile.werte[i] || 0;
+      const barW = (Math.abs(wert) / maxWert) * barMaxW;
+      const y = 2 + i * zeilenHoehe;
+      balken += `<rect x="${marginLeft}" y="${y}" width="${Math.max(0, barW).toFixed(1)}" height="${zeilenHoehe - 3}" rx="2" fill="${diagrammFarbeFuer(i)}"><title>${escapeHtml(nz)}: ${wert}</title></rect>`;
+      balken += `<text x="${marginLeft + barMaxW + 4}" y="${y + zeilenHoehe - 5}" font-size="9" fill="#0b0b0b">${wert}</text>`;
+    });
+    html += `<div class="kleine-vielfache-eintrag"><div class="kleine-vielfache-titel">${escapeHtml(zeile.label)}</div><svg viewBox="0 0 ${width} ${height}" width="100%" style="max-width:${width}px; display:block;">${balken}</svg></div>`;
+  });
+  html = `<div class="kleine-vielfache">${html}${diagrammLegende(netzzustaende)}</div>`;
+  container.innerHTML = html;
+}
+
+function csvFeldEscape(value) {
+  const s = String(value);
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function downloadCsv(filename, headers, rows) {
+  const zeilen = [headers, ...rows].map((r) => r.map(csvFeldEscape).join(","));
+  const blob = new Blob(["﻿" + zeilen.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function downloadBlobResponse(response, fallbackFilename) {
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const match = disposition.match(/filename="?([^"]+)"?/);
+  const filename = match ? match[1] : fallbackFilename;
+  return response.blob().then((blob) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
+}
+
+// Momentaufnahme wie Segmentierung/Auswertung (siehe dortige Kommentare): exportiert
+// die zum Klick-Zeitpunkt angehakten Ergebnisnetze, nicht reaktiv an spaetere
+// Aus-/Anhaken-Aenderungen gekoppelt.
+document.getElementById("ergebnisnetze-gpkg-btn").addEventListener("click", () => {
+  const hint = document.getElementById("ergebnisnetze-gpkg-hint");
+  const sichtbareFeatures = state.ergebnisse.filter((e) => e.visible).flatMap((e) => e.geojson.features);
+  if (sichtbareFeatures.length === 0) {
+    hint.textContent = "Keine angehakten Ergebnisnetze.";
+    return;
+  }
+  hint.textContent = "Exportiere...";
+  fetch("/api/export/gpkg", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ features: sichtbareFeatures }),
+  })
+    .then((r) => {
+      if (!r.ok) return r.json().then((data) => { throw new Error(data.detail || "Unbekannter Fehler."); });
+      return downloadBlobResponse(r, "lkw_ergebnisnetze.gpkg");
+    })
+    .then(() => { hint.textContent = ""; })
+    .catch((err) => { hint.textContent = String(err.message || err); });
+});
+
+// Gemeinsames Verhalten fuer die Verbindungsbezogen-/Netzbezogen-Boxen: eine
+// Momentaufnahme wie updateSegmentierung() (siehe dortiger Kommentar zur
+// Entkopplung), aber ohne Kartenebene -- nur Tabelle + CSV-Export.
+function setupAuswertungBox({
+  btnId, hintId, legendeId, tableId, chartId, csvBtnId, csvHintId, modusAbsolutId, modusRelativId,
+  ansichtTabelleId, ansichtDiagrammId, chartType, endpoint, csvFilename, aktivLabel, inaktivLabel,
+}) {
+  let aktiv = false;
+  let modus = "absolut"; // "absolut" | "relativ"
+  let ansicht = "tabelle"; // "tabelle" | "diagramm"
+  let ergebnis = null; // {headers, rows, headers_relativ, rows_relativ, diagramm?, diagramm_relativ?} vom letzten Klick
+  let netzzustaendeFuerLegende = []; // Namen der Netzzustaende in der aktuellen Momentaufnahme, zum Klick-Zeitpunkt eingefroren
+
+  const btn = document.getElementById(btnId);
+  const hint = document.getElementById(hintId);
+  const legende = document.getElementById(legendeId);
+  const tableContainer = document.getElementById(tableId);
+  const chartContainer = document.getElementById(chartId);
+  const csvBtn = document.getElementById(csvBtnId);
+  // Eigenes Hint-Element, da der CSV-Export jetzt in der separaten
+  // Import & Export-Ansicht lebt (siehe unten) -- das Hint-Element der
+  // Auswertungs-Box waere dort gar nicht sichtbar.
+  const csvHint = document.getElementById(csvHintId);
+  const modusAbsolutBtn = document.getElementById(modusAbsolutId);
+  const modusRelativBtn = document.getElementById(modusRelativId);
+  const ansichtTabelleBtn = document.getElementById(ansichtTabelleId);
+  const ansichtDiagrammBtn = document.getElementById(ansichtDiagrammId);
+
+  function hatDaten(headers, rows) {
+    return Boolean(rows) && rows.length > 0 && headers.length > 1;
+  }
+
+  function aktuelleTabelle() {
+    if (!ergebnis) return null;
+    return modus === "relativ"
+      ? { headers: ergebnis.headers_relativ, rows: ergebnis.rows_relativ }
+      : { headers: ergebnis.headers, rows: ergebnis.rows };
+  }
+
+  // Diagrammdaten aus der aktuellen Tabelle ableiten (Netzbezogen: "kleine
+  // Vielfache" direkt aus den schon vorhandenen Zeilen -- Spalte 0 ist das
+  // Kennzahl-Label, Spalten 1+ sind reine Zahl-Strings je Netzzustand, keine
+  // Suffix-Textverarbeitung noetig). Verbindungsbezogen bringt eigene, vom
+  // Backend schon aufbereitete Diagrammdaten mit (siehe dortigen Kommentar),
+  // da die Tabellen-Header dort den Netzzustand als Textsuffix kodieren.
+  function aktuellesDiagramm() {
+    if (!ergebnis) return null;
+    if (chartType === "gruppiert") {
+      return modus === "relativ" ? ergebnis.diagramm_relativ : ergebnis.diagramm;
+    }
+    const tabelle = aktuelleTabelle();
+    if (!tabelle) return null;
+    const netzzustaende = tabelle.headers.slice(1);
+    const zeilen = tabelle.rows.map((r) => ({ label: r[0], werte: r.slice(1).map((w) => parseFloat(w)) }));
+    return { netzzustaende, zeilen };
+  }
+
+  function render() {
+    btn.textContent = aktiv ? inaktivLabel : aktivLabel;
+    modusAbsolutBtn.classList.toggle("modus-aktiv", modus === "absolut");
+    modusRelativBtn.classList.toggle("modus-aktiv", modus === "relativ");
+    ansichtTabelleBtn.classList.toggle("modus-aktiv", ansicht === "tabelle");
+    ansichtDiagrammBtn.classList.toggle("modus-aktiv", ansicht === "diagramm");
+    if (!aktiv || !ergebnis) {
+      tableContainer.innerHTML = "";
+      chartContainer.innerHTML = "";
+      legende.textContent = "";
+      return;
+    }
+    legende.textContent = `Vergleich: ${netzzustaendeFuerLegende.join(", ")}`;
+    const tabelle = aktuelleTabelle();
+    if (ansicht === "diagramm") {
+      tableContainer.innerHTML = "";
+      const diagrammDaten = aktuellesDiagramm();
+      if (chartType === "gruppiert") {
+        renderGruppiertesBalkendiagramm(chartContainer, diagrammDaten ? diagrammDaten.kategorien : [], diagrammDaten ? diagrammDaten.serien : [], modus === "relativ" ? "%" : "");
+      } else {
+        renderKleineVielfache(chartContainer, diagrammDaten ? diagrammDaten.netzzustaende : [], diagrammDaten ? diagrammDaten.zeilen : []);
+      }
+    } else {
+      chartContainer.innerHTML = "";
+      renderAuswertungTable(tableContainer, tabelle.headers, tabelle.rows);
+    }
+  }
+
+  btn.addEventListener("click", () => {
+    if (aktiv) {
+      aktiv = false;
+      hint.textContent = "";
+      render();
+      return;
+    }
+    const ausgewaehlteErgebnisse = state.ergebnisse.filter((e) => auswertungAuswahl.has(e.id));
+    const ausgewaehlteFeatures = ausgewaehlteErgebnisse.flatMap((e) => e.geojson.features);
+    if (ausgewaehlteFeatures.length === 0) {
+      hint.textContent = "Keine Netzzustände für die Auswertung ausgewählt.";
+      return;
+    }
+    // Fuer die Legende: Netzzustaende deduplizieren (mehrere Laeufe koennen
+    // denselben Netzzustand teilen, siehe addErgebnis()) und in derselben
+    // Reihenfolge sortieren wie die Tabellen-Spalten auf dem Server
+    // (_netzzustand_sortkey in main.py: Nullfall zuerst, danach alphabetisch).
+    netzzustaendeFuerLegende = [...new Set(ausgewaehlteErgebnisse.map((e) => netzzustandLabelFor(e.netzzustandKey)))]
+      .sort((a, b) => {
+        if (a === "Nullfall") return -1;
+        if (b === "Nullfall") return 1;
+        return a.localeCompare(b);
+      });
+    aktiv = true;
+    ergebnis = null;
+    hint.textContent = "Berechne...";
+    render();
+    fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ features: ausgewaehlteFeatures }),
+    })
+      .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
+      .then(({ ok, data }) => {
+        if (!ok) throw new Error(data.detail || "Unbekannter Fehler.");
+        ergebnis = data;
+        hint.textContent = hatDaten(data.headers, data.rows) ? "" : "Keine auswertbaren Daten.";
+        render();
+      })
+      .catch((err) => {
+        hint.textContent = String(err.message || err);
+        aktiv = false;
+        render();
+      });
+  });
+
+  modusAbsolutBtn.addEventListener("click", () => { modus = "absolut"; render(); });
+  modusRelativBtn.addEventListener("click", () => { modus = "relativ"; render(); });
+  ansichtTabelleBtn.addEventListener("click", () => { ansicht = "tabelle"; render(); });
+  ansichtDiagrammBtn.addEventListener("click", () => { ansicht = "diagramm"; render(); });
+
+  // CSV-Export ist bewusst von der Auswertungs-Auswahl oben entkoppelt und
+  // holt sich frisch ALLE bislang gebildeten Netzzustaende -- unabhaengig
+  // davon, was gerade in der Tabelle/im Diagramm angezeigt wird.
+  function refreshCsvBtn() {
+    csvBtn.disabled = state.ergebnisse.length === 0;
+  }
+  refreshCsvBtn();
+  auswertungBoxRefreshers.push(refreshCsvBtn);
+
+  csvBtn.addEventListener("click", () => {
+    const alleFeatures = state.ergebnisse.flatMap((e) => e.geojson.features);
+    if (alleFeatures.length === 0) return;
+    csvHint.textContent = "Exportiere...";
+    fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ features: alleFeatures }),
+    })
+      .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
+      .then(({ ok, data }) => {
+        if (!ok) throw new Error(data.detail || "Unbekannter Fehler.");
+        const tabelle = modus === "relativ"
+          ? { headers: data.headers_relativ, rows: data.rows_relativ }
+          : { headers: data.headers, rows: data.rows };
+        const dateiname = modus === "relativ" ? csvFilename.replace(".csv", "-relativ.csv") : csvFilename;
+        downloadCsv(dateiname, tabelle.headers, tabelle.rows);
+        csvHint.textContent = "";
+      })
+      .catch((err) => {
+        csvHint.textContent = String(err.message || err);
+      });
+  });
+}
+
+function ensureResultLayer() {
+  if (map.getLayer(RESULT_LAYER_ID)) return;
+  map.addSource(RESULT_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  addLayerOrdered({
+    id: RESULT_LAYER_ID,
+    type: "line",
+    source: RESULT_SOURCE_ID,
+    layout: { "line-join": "round", "line-cap": "round" },
+    paint: {
+      "line-color": ["coalesce", ["get", "__farbe"], NETZZUSTAND_FARBE_FALLBACK],
+      "line-width": ["match", ["get", "vfs"], "I", VFS_LINE_WIDTH_PX.I, "II", VFS_LINE_WIDTH_PX.II, "III", VFS_LINE_WIDTH_PX.III, "IV", VFS_LINE_WIDTH_PX.IV, 1.0],
+    },
+  });
+}
+
+function updateErgebnisLayer() {
+  ensureResultLayer();
+  const merged = {
+    type: "FeatureCollection",
+    features: state.ergebnisse
+      .filter((e) => e.visible)
+      .flatMap((e) => e.geojson.features.map((f) => ({ ...f, properties: { ...f.properties, __farbe: e.farbe } }))),
+  };
+  map.getSource(RESULT_SOURCE_ID).setData(merged);
+}
+
+let ergebnisIdCounter = 0;
+
+function ergebnisLabelFor(netzzustandKey, netzanpassungRegeln, netzanpassungLabel) {
+  let label = netzzustandLabelFor(netzzustandKey);
+  if (netzanpassungRegeln && netzanpassungRegeln.length > 0) {
+    label += ` – ${netzanpassungLabel || "angepasst"}`;
+  }
+  return label;
+}
+
+// Eigene Auswahl fuer die Auswertung, bewusst getrennt von e.visible (das
+// steuert nur, was auf der Karte gezeichnet wird) -- siehe
+// renderAuswertungAuswahlListe(). Neue Ergebnisse werden hier default
+// aufgenommen (man will das gerade Berechnete i. d. R. auch auswerten).
+const auswertungAuswahl = new Set();
+// Von setupAuswertungBox() befuellt: je Box eine Funktion, die den
+// CSV-Button-Zustand (aktiviert sobald ueberhaupt Ergebnisse vorhanden sind,
+// unabhaengig von der Auswertungs-Auswahl -- der Export umfasst immer alle
+// Netzzustaende) neu bewertet.
+const auswertungBoxRefreshers = [];
+
+function addErgebnis(geojson, baseLabel, netzzustandKey) {
+  // Eindeutige Anzeigenamen: mehrere Laeufe mit demselben Netzzustand (z. B.
+  // zweimal "Nullfall" ohne Netzanpassung) waeren sonst in der Liste nicht
+  // unterscheidbar -- Zahlensuffix ab dem zweiten Vorkommen wie bei Datei-
+  // Duplikaten ("Nullfall", "Nullfall #2", "Nullfall #3", ...).
+  const existingCount = state.ergebnisse.filter((e) => e.baseLabel === baseLabel).length;
+  const label = existingCount === 0 ? baseLabel : `${baseLabel} #${existingCount + 1}`;
+  // Farbvariante nach Netzzustand gezaehlt (nicht nach baseLabel): zwei
+  // Laeufe mit demselben Netzzustand, aber unterschiedlicher Netzanpassung,
+  // waeren sonst trotz unterschiedlicher Bezeichnung farblich nicht zu
+  // unterscheiden.
+  const gleicherNetzzustand = state.ergebnisse.filter((e) => e.netzzustandKey === netzzustandKey).length;
+  const farbe = ergebnisFarbeFuer(netzzustandKey, gleicherNetzzustand);
+  const id = ++ergebnisIdCounter;
+  state.ergebnisse.push({ id, label, baseLabel, geojson, visible: true, netzzustandKey, farbe });
+  auswertungAuswahl.add(id);
+  renderErgebnisListe();
+  renderAuswertungAuswahlListe();
+  renderSegmentierungQuelleOptions();
+  auswertungBoxRefreshers.forEach((fn) => fn());
+  updateErgebnisLayer();
+  // Segmentierung bewusst NICHT automatisch neu berechnen: sie ist eine
+  // eigenstaendige, per Knopfdruck erzeugte Momentaufnahme und soll
+  // unabhaengig von spaeteren Aenderungen an den Ergebnisnetzen bestehen
+  // bleiben (siehe updateSegmentierung()).
+}
+
+function removeErgebnis(id) {
+  state.ergebnisse = state.ergebnisse.filter((e) => e.id !== id);
+  auswertungAuswahl.delete(id);
+  renderErgebnisListe();
+  renderAuswertungAuswahlListe();
+  renderSegmentierungQuelleOptions();
+  auswertungBoxRefreshers.forEach((fn) => fn());
+  updateErgebnisLayer();
+}
+
+function renderAuswertungAuswahlListe() {
+  const list = document.getElementById("auswertung-auswahl-list");
+  list.innerHTML = "";
+  state.ergebnisse.forEach((e) => {
+    const li = document.createElement("li");
+    const label = document.createElement("label");
+    label.style.display = "flex";
+    label.style.gap = "6px";
+    label.style.alignItems = "center";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = auswertungAuswahl.has(e.id);
+    checkbox.onchange = () => {
+      if (checkbox.checked) auswertungAuswahl.add(e.id);
+      else auswertungAuswahl.delete(e.id);
+    };
+    label.appendChild(checkbox);
+    const swatch = document.createElement("span");
+    swatch.style.display = "inline-block";
+    swatch.style.width = "10px";
+    swatch.style.height = "10px";
+    swatch.style.borderRadius = "50%";
+    swatch.style.background = e.farbe || NETZZUSTAND_FARBE_FALLBACK;
+    label.appendChild(swatch);
+    const span = document.createElement("span");
+    span.textContent = `${e.label} (${e.geojson.features.length})`;
+    label.appendChild(span);
+    li.appendChild(label);
+    list.appendChild(li);
+  });
+}
+
+function renderErgebnisListe() {
+  document.getElementById("ergebnisse-count").textContent = state.ergebnisse.length;
+  const list = document.getElementById("ergebnisse-list");
+  list.innerHTML = "";
+  state.ergebnisse.forEach((e) => {
+    const li = document.createElement("li");
+    const label = document.createElement("label");
+    label.style.display = "flex";
+    label.style.gap = "6px";
+    label.style.alignItems = "center";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = e.visible;
+    checkbox.onchange = () => {
+      e.visible = checkbox.checked;
+      updateErgebnisLayer();
+    };
+    label.appendChild(checkbox);
+    const swatch = document.createElement("span");
+    swatch.style.display = "inline-block";
+    swatch.style.width = "10px";
+    swatch.style.height = "10px";
+    swatch.style.borderRadius = "50%";
+    swatch.style.background = e.farbe || NETZZUSTAND_FARBE_FALLBACK;
+    label.appendChild(swatch);
+    const span = document.createElement("span");
+    span.textContent = `${e.label} (${e.geojson.features.length})`;
+    label.appendChild(span);
+    li.appendChild(label);
+
+    const btn = document.createElement("button");
+    btn.textContent = "×";
+    btn.onclick = () => removeErgebnis(e.id);
+    li.appendChild(btn);
+    list.appendChild(li);
+  });
+
+  if (segmentierungAktiv) {
+    const li = document.createElement("li");
+    const label = document.createElement("label");
+    label.style.display = "flex";
+    label.style.gap = "6px";
+    label.style.alignItems = "center";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = true;
+    checkbox.onchange = () => {
+      segmentierungAktiv = false;
+      updateSegmentierung();
+    };
+    label.appendChild(checkbox);
+    // Bewusst ein Quadrat statt des runden Punkts der einzelnen Laeufe: macht
+    // auf den ersten Blick klar, dass dies eine abgeleitete Ansicht ist, kein
+    // eigener Berechnen-Lauf. Einfarbig (statt Farbverlauf/Muster) fuer
+    // zuverlaessige Darstellung in jedem Browser.
+    const swatch = document.createElement("span");
+    swatch.style.display = "inline-block";
+    swatch.style.width = "10px";
+    swatch.style.height = "10px";
+    swatch.style.background = "#555555";
+    swatch.style.border = "1px solid #999";
+    label.appendChild(swatch);
+    const span = document.createElement("span");
+    let text = segmentierungQuelleLabel ? `${segmentierungQuelleLabel}_segmentiert` : "Netz in Kanten segmentieren";
+    if (segmentierungStatus === "lade") text += " (laedt...)";
+    else if (segmentierungStatus) text += ` (${segmentierungStatus.count})`;
+    span.textContent = text;
+    span.style.fontStyle = "italic";
+    label.appendChild(span);
+    li.appendChild(label);
+
+    const btn = document.createElement("button");
+    btn.textContent = "×";
+    btn.onclick = () => {
+      segmentierungAktiv = false;
+      updateSegmentierung();
+    };
+    li.appendChild(btn);
+    list.appendChild(li);
+  }
+}
+
+// Anzeigenamen fuer die Nutzart-Flags aus /api/segmentierung (nutzart_<slug>),
+// dieselben 6 ALKIS-Nutzungsarten wie ALKIS_NUTZARTEN in auswertung_dialog.py.
+const NUTZART_LABELS = {
+  nutzart_industrie_gewerbeflaeche: "Industrie-/Gewerbefläche",
+  nutzart_flaeche_gemischte_nutzung: "Fläche gemischter Nutzung",
+  nutzart_flaeche_besondere_praegung: "Fläche besonderer funktionaler Prägung",
+  nutzart_friedhof: "Friedhof",
+  nutzart_sport_freizeit_erholung: "Sport-/Freizeit-/Erholungsfläche",
+  nutzart_wohnbauflaeche: "Wohnbaufläche",
+};
+
+function ensureSegmentierungLayer() {
+  if (map.getLayer(SEGMENTIERUNG_LINE_LAYER_ID)) return;
+  if (!map.getSource(SEGMENTIERUNG_SOURCE_ID)) {
+    map.addSource(SEGMENTIERUNG_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  }
+  addLayerOrdered({
+    id: SEGMENTIERUNG_LINE_LAYER_ID,
+    type: "line",
+    source: SEGMENTIERUNG_SOURCE_ID,
+    layout: { visibility: "none", "line-join": "round", "line-cap": "round" },
+    paint: {
+      "line-color": netzzustandFarbeExpression("netzzustand"),
+      "line-width": ["match", ["get", "vfs"], "I", VFS_LINE_WIDTH_PX.I, "II", VFS_LINE_WIDTH_PX.II, "III", VFS_LINE_WIDTH_PX.III, "IV", VFS_LINE_WIDTH_PX.IV, 2.5],
+      "line-opacity": 0.45,
+    },
+  });
+
+  // Hervorhebung der angeklickten Kante: eigener Layer auf derselben Source,
+  // per Filter auf genau die geklickte osm_id+netzzustand-Kombination
+  // beschraenkt (dieselbe osm_id kann in mehreren Netzzustaenden auftauchen,
+  // Filter nur nach osm_id wuerde dann mehrere Kanten gleichzeitig hervorheben).
+  addLayerOrdered({
+    id: SEGMENTIERUNG_HERVORHEBUNG_LAYER_ID,
+    type: "line",
+    source: SEGMENTIERUNG_SOURCE_ID,
+    filter: ["==", ["get", "osm_id"], -1],
+    layout: { visibility: "none", "line-join": "round", "line-cap": "round" },
+    paint: {
+      "line-color": "#ffcc00",
+      "line-width": ["+", ["match", ["get", "vfs"], "I", VFS_LINE_WIDTH_PX.I, "II", VFS_LINE_WIDTH_PX.II, "III", VFS_LINE_WIDTH_PX.III, "IV", VFS_LINE_WIDTH_PX.IV, 2.5], 3],
+    },
+  });
+
+  map.on("mouseenter", SEGMENTIERUNG_LINE_LAYER_ID, () => { map.getCanvas().style.cursor = "pointer"; });
+  map.on("mouseleave", SEGMENTIERUNG_LINE_LAYER_ID, () => { map.getCanvas().style.cursor = ""; });
+  map.on("click", SEGMENTIERUNG_LINE_LAYER_ID, (e) => {
+    if (!e.features || e.features.length === 0) return;
+    const props = e.features[0].properties;
+    showSegmentierungPopup(e.lngLat, props);
+    map.setFilter(SEGMENTIERUNG_HERVORHEBUNG_LAYER_ID, ["all", ["==", ["get", "osm_id"], props.osm_id], ["==", ["get", "netzzustand"], props.netzzustand]]);
+    map.setLayoutProperty(SEGMENTIERUNG_HERVORHEBUNG_LAYER_ID, "visibility", "visible");
+  });
+}
+
+function showSegmentierungPopup(lngLat, p) {
+  const nutzartZeilen = Object.keys(NUTZART_LABELS)
+    .filter((k) => Number(p[k]) === 1)
+    .map((k) => NUTZART_LABELS[k]);
+  const zeilen = [
+    `<strong>OSM-Way-ID ${escapeHtml(p.osm_id)}</strong>`,
+    `Netzzustand: ${escapeHtml(p.netzzustand)}`,
+    `Dominante VFS: ${escapeHtml(p.vfs || "-")}`,
+    `Verbindungen: ${p.anzahl_verbindungen} (VFS I:${p.anzahl_vfs_i} II:${p.anzahl_vfs_ii} III:${p.anzahl_vfs_iii} IV:${p.anzahl_vfs_iv})`,
+    `Quell-/Ziel:${p.anzahl_quell_ziel} Binnen:${p.anzahl_binnen} Durchgang:${p.anzahl_durchgang}`,
+    `Angebaut/sensibel: ${escapeHtml(p.angebaut_sensibel)}`,
+    `Einwohner: ${p.einwohner} (Lärmpunkte: ${p.einwohner_laermpunkte})`,
+    `Lkw-Unfälle: ${p.unfall_lkw}, Luftmessstellen: ${p.luft_messstelle}`,
+  ];
+  if (nutzartZeilen.length > 0) {
+    zeilen.push(`Nutzart: ${escapeHtml(nutzartZeilen.join(", "))}`);
+  }
+  new maplibregl.Popup({ closeOnClick: true })
+    .setLngLat(lngLat)
+    .setHTML(zeilen.join("<br/>"))
+    .addTo(map);
+}
+
+let segmentierungAktiv = false;
+let segmentierungStatus = null; // null = aus, "lade" = Anfrage laeuft, sonst {count, uebersprungen}
+let segmentierungQuelleLabel = ""; // Bezeichnung des Ergebnisnetzes, aus dem die aktuelle Segmentierung gebildet wurde
+
+// Hervorhebung ist an eine konkrete osm_id+netzzustand-Kombination gebunden --
+// nach Aus-/Neuberechnung der Segmentierung koennte diese Kante nicht mehr
+// existieren, daher hier immer mit zuruecksetzen statt veraltet stehen zu lassen.
+function versteckeSegmentierungHervorhebung() {
+  if (map.getLayer(SEGMENTIERUNG_HERVORHEBUNG_LAYER_ID)) {
+    map.setLayoutProperty(SEGMENTIERUNG_HERVORHEBUNG_LAYER_ID, "visibility", "none");
+  }
+}
+
+// Auswahl-Dropdown fuer die Segmentierungs-Quelle -- bewusst genau EIN
+// Ergebnisnetz (nicht mehrere wie bei Auswertung/GeoPackage-Export), damit
+// der Name des Ergebnisses eindeutig "<Ergebnisnetz>_segmentiert" lauten kann.
+function renderSegmentierungQuelleOptions() {
+  const select = document.getElementById("segmentierung-quelle");
+  const vorherigeAuswahl = select.value;
+  select.innerHTML = state.ergebnisse.map((e) => `<option value="${e.id}">${escapeHtml(e.label)}</option>`).join("");
+  if (state.ergebnisse.some((e) => String(e.id) === vorherigeAuswahl)) {
+    select.value = vorherigeAuswahl;
+  }
+  select.disabled = state.ergebnisse.length === 0;
+}
+
+function updateSegmentierung() {
+  const hint = document.getElementById("segmentierung-hint");
+  const btn = document.getElementById("segmentierung-btn");
+
+  ensureSegmentierungLayer();
+
+  if (!segmentierungAktiv) {
+    map.setLayoutProperty(SEGMENTIERUNG_LINE_LAYER_ID, "visibility", "none");
+    versteckeSegmentierungHervorhebung();
+    hint.textContent = "";
+    btn.textContent = "Netz in Kanten segmentieren";
+    segmentierungStatus = null;
+    renderErgebnisListe();
+    return;
+  }
+  btn.textContent = "Segmentierung ausblenden";
+
+  const quelle = state.ergebnisse.find((e) => String(e.id) === document.getElementById("segmentierung-quelle").value);
+  if (!quelle) {
+    map.setLayoutProperty(SEGMENTIERUNG_LINE_LAYER_ID, "visibility", "none");
+    versteckeSegmentierungHervorhebung();
+    hint.textContent = "Bitte ein Ergebnisnetz auswählen.";
+    segmentierungStatus = null;
+    renderErgebnisListe();
+    return;
+  }
+  segmentierungQuelleLabel = quelle.label;
+
+  hint.textContent = "Berechne Segmentierung...";
+  segmentierungStatus = "lade";
+  renderErgebnisListe();
+  fetch("/api/segmentierung", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ features: quelle.geojson.features }),
+  })
+    .then((r) => r.json())
+    .then((geojson) => {
+      map.getSource(SEGMENTIERUNG_SOURCE_ID).setData(geojson);
+      map.setLayoutProperty(SEGMENTIERUNG_LINE_LAYER_ID, "visibility", "visible");
+      versteckeSegmentierungHervorhebung();
+      hint.textContent = geojson.uebersprungen
+        ? `${geojson.features.length} Kante(n) segmentiert (${geojson.uebersprungen} nicht im lokalen OSM-Netz gefunden).`
+        : `${geojson.features.length} Kante(n) segmentiert.`;
+      segmentierungStatus = { count: geojson.features.length, uebersprungen: geojson.uebersprungen };
+      renderErgebnisListe();
+    })
+    .catch(() => {
+      hint.textContent = "Segmentierung konnte nicht berechnet werden.";
+      segmentierungStatus = null;
+      renderErgebnisListe();
+    });
+}
+
+document.getElementById("segmentierung-btn").addEventListener("click", () => {
+  segmentierungAktiv = !segmentierungAktiv;
+  updateSegmentierung();
+});
+
+setupAuswertungBox({
+  btnId: "verbindungsbezogen-btn", hintId: "verbindungsbezogen-hint", legendeId: "verbindungsbezogen-legende",
+  tableId: "verbindungsbezogen-table", chartId: "verbindungsbezogen-chart",
+  csvBtnId: "verbindungsbezogen-csv-btn", csvHintId: "verbindungsbezogen-csv-hint",
+  modusAbsolutId: "verbindungsbezogen-modus-absolut", modusRelativId: "verbindungsbezogen-modus-relativ",
+  ansichtTabelleId: "verbindungsbezogen-ansicht-tabelle", ansichtDiagrammId: "verbindungsbezogen-ansicht-diagramm",
+  chartType: "gruppiert",
+  endpoint: "/api/auswertung/verbindungsbezogen", csvFilename: "verbindungsbezogen.csv",
+  aktivLabel: "Auswertung anzeigen", inaktivLabel: "Auswertung ausblenden",
+});
+setupAuswertungBox({
+  btnId: "netzbezogen-btn", hintId: "netzbezogen-hint", legendeId: "netzbezogen-legende",
+  tableId: "netzbezogen-table", chartId: "netzbezogen-chart",
+  csvBtnId: "netzbezogen-csv-btn", csvHintId: "netzbezogen-csv-hint",
+  modusAbsolutId: "netzbezogen-modus-absolut", modusRelativId: "netzbezogen-modus-relativ",
+  ansichtTabelleId: "netzbezogen-ansicht-tabelle", ansichtDiagrammId: "netzbezogen-ansicht-diagramm",
+  chartType: "kleine_vielfache",
+  endpoint: "/api/auswertung/netzbezogen", csvFilename: "netzbezogen.csv",
+  aktivLabel: "Auswertung anzeigen", inaktivLabel: "Auswertung ausblenden",
+});
+
+document.getElementById("berechnen-btn").addEventListener("click", async () => {
+  if (state.zentralitaeten.length === 0) {
+    setStatus("Mindestens eine Zentralität erforderlich.", "error");
+    return;
+  }
+  if (state.anbindungspunkte.length === 0) {
+    setStatus("Mindestens ein Anbindungspunkt erforderlich.", "error");
+    return;
+  }
+
+  const mode = document.querySelector('input[name="mode"]:checked').value;
+  const body = {
+    zentralitaeten: state.zentralitaeten.map((p) => ({ name: p.name, hierarchiestufe: p.hierarchiestufe, lon: p.lon, lat: p.lat })),
+    anbindungspunkte: state.anbindungspunkte.map((p) => ({ name: p.name, strassenklasse: p.strassenklasse, lon: p.lon, lat: p.lat })),
+    mode,
+    vorgabe_saq: mode === "planfall" ? document.getElementById("saq-select").value : null,
+    include_quell_ziel: document.getElementById("include-quell-ziel").checked,
+    include_binnen: document.getElementById("include-binnen").checked,
+    include_durchgang: document.getElementById("include-durchgang").checked,
+    netzanpassung_regeln: state.netzanpassungRegeln,
+    netzanpassung_label: document.getElementById("netzanpassung-label").value.trim() || null,
+  };
+
+  setStatus("Berechne...", "");
+  document.getElementById("berechnen-btn").disabled = true;
+  try {
+    const resp = await fetch("/api/netzbildung", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      const detail = Array.isArray(data.detail)
+        ? data.detail.map((d) => d.msg || JSON.stringify(d)).join("; ")
+        : data.detail;
+      throw new Error(detail || "Unbekannter Fehler.");
+    }
+    // Planfall liefert je Relation ZWEI Zeilen in einer Antwort (Nullfall +
+    // Planfall, siehe netzbildung_batch.py::all_rows) -- nach dem eigenen
+    // vorgabe_saq_iterationsschritt-Feld je Feature aufteilen und als
+    // getrennte Ergebnisnetze anlegen (sonst laeuft die Nullfall-Route in
+    // der Planfall-Faerbung mit und die beiden Netzzustaende sind auf der
+    // Karte nicht mehr auseinanderzuhalten).
+    const gruppen = new Map();
+    for (const feature of data.features) {
+      const key = feature.properties.vorgabe_saq_iterationsschritt;
+      if (!gruppen.has(key)) gruppen.set(key, []);
+      gruppen.get(key).push(feature);
+    }
+    for (const [netzzustandKey, features] of gruppen) {
+      addErgebnis(
+        { type: "FeatureCollection", features },
+        ergebnisLabelFor(netzzustandKey, state.netzanpassungRegeln, body.netzanpassung_label),
+        netzzustandKey,
+      );
+    }
+    setStatus(`Fertig: ${data.features.length} Ergebniszeile(n).`, "ok");
+  } catch (err) {
+    setStatus(String(err.message || err), "error");
+  } finally {
+    document.getElementById("berechnen-btn").disabled = false;
+  }
+});
+
+renderLists();
+renderSegmentierungQuelleOptions();
+updateAnsicht();

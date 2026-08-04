@@ -1,0 +1,736 @@
+# -*- coding: utf-8 -*-
+"""
+FastAPI-Backend der Website-Variante des Lkw-NetzplanerNRW (siehe
+WEB_SPEC.md: Netzbildung fuer eine kleine Verflechtungsmatrix).
+
+Ruft core/netzbildung_batch.py per Subprozess auf (dasselbe Skript wie das
+QGIS-Plugin), mit denselben Requirements wie core/ installiert -- die
+Subprozess-Aufrufe laufen daher im selben Interpreter (sys.executable), kein
+separat konfigurierter externer Interpreter wie im Plugin noetig.
+
+Start (Entwicklung):
+    uvicorn main:app --reload
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal, Optional
+
+import geopandas as gpd
+import pandas as pd
+import shapely
+from shapely.geometry import box, mapping, shape as shapely_shape
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, model_validator
+from starlette.background import BackgroundTask
+
+CORE_DIR = Path(__file__).resolve().parent.parent.parent / "core"
+NETZBILDUNG_SCRIPT = CORE_DIR / "netzbildung_batch.py"
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+
+# relations.py ist bewusst frei von geopandas/pandas (siehe dortiger Docstring),
+# genau damit es -- wie hier -- ohne Subprozess direkt importiert werden kann.
+sys.path.insert(0, str(CORE_DIR))
+from relations import build_verflechtungsmatrix  # noqa: E402
+
+# Spaeter (zentrales Hosting) per Umgebungsvariable auf den echten Server
+# zeigen; Default deckt sich mit dem Plugin-Default fuer den lokalen Fall.
+GH_URL = os.environ.get("LKW_GH_URL", "http://localhost:8988")
+
+# Manueller Postgres-Export (osm_id, geom_25832 als EWKB-Hex, ...), dieselbe
+# Quelle, die die Auswertungsseite im Plugin als "Netzattribute-CSV" nutzt
+# (siehe auswertung_dialog.py). Nur zum Anzeigen der OSM-Way-IDs im
+# sichtbaren Kartenausschnitt -- zu gross (600k+ Zeilen), um komplett an den
+# Browser geschickt zu werden.
+OSM_NETWORK_CSV = Path(os.environ.get(
+    "LKW_OSM_NETWORK_CSV",
+    str(Path(__file__).resolve().parent.parent.parent.parent / "osm_network.csv"),
+))
+OSM_NETWORK_MAX_FEATURES = 5000
+# Zusaetzlich zu osm_id/geom_25832/len_m: dieselben Umfeldnutzungs-Spalten,
+# die auswertung_dialog.py im Plugin fuer die Netzsegmentierung nutzt.
+OSM_NETWORK_ATTRIBUTE_COLUMNS = [
+    "nutzart", "einwohner", "einwohner_laermpunkte", "angebaut_sensibel", "unfall_lkw", "luft_messstelle",
+]
+
+HIERARCHIESTUFEN = ["A", "B", "C", "D"]
+STRASSENKLASSEN = ["Bundesstrasse", "Landesstrasse", "Kreisstrasse", "Sonstige_HVS"]
+SAQ_OPTIONS = ["A", "B", "C", "D", "E", "F"]
+NETZANPASSUNG_AKTIONEN = ["sperren", "geschwindigkeit_begrenzen", "prioritaet_aendern"]
+NETZANPASSUNG_AKTIONEN_MIT_WERT = {"geschwindigkeit_begrenzen", "prioritaet_aendern"}
+
+# Portiert aus plugin/lkw_netzplanung/auswertung_dialog.py (Netzsegmentierung,
+# Kapitel 6.4.1 der Dissertation) -- dieselbe Berechnung, hier gegen das
+# bereits im Speicher gehaltene osm_network-GeoDataFrame statt gegen eine vom
+# Nutzer separat geladene CSV/GeoPackage.
+VFS_WERTE = ["I", "II", "III", "IV"]
+VERKEHRSART_WERTE = ["quell_ziel", "binnen", "durchgang"]
+SAQ_GRADES = ["A", "B", "C", "D", "E", "F"]
+ALKIS_NUTZARTEN = [
+    ("Industrie- und Gewerbefläche", "industrie_gewerbeflaeche"),
+    ("Fläche gemischter Nutzung", "flaeche_gemischte_nutzung"),
+    ("Fläche besonderer funktionaler Prägung", "flaeche_besondere_praegung"),
+    ("Friedhof", "friedhof"),
+    ("Sport-, Freizeit- und Erholungsfläche", "sport_freizeit_erholung"),
+    ("Wohnbaufläche", "wohnbauflaeche"),
+]
+_WAHR_WERTE = {"true", "t", "1", "yes", "ja"}
+
+
+def _ist_wahr(wert):
+    return str(wert).strip().lower() in _WAHR_WERTE
+
+
+def _umfeldnutzung_zahl(wert):
+    if wert in (None, ""):
+        return 0
+    try:
+        return int(round(float(wert)))
+    except ValueError:
+        return 1
+
+
+def _dominante_vfs(werte):
+    for vfs in VFS_WERTE:
+        if werte["anzahl_vfs_{0}".format(vfs.lower())] > 0:
+            return vfs
+    return None
+
+
+class Zentralitaet(BaseModel):
+    name: str
+    hierarchiestufe: Literal["A", "B", "C", "D"]
+    lon: float
+    lat: float
+
+
+class Anbindungspunkt(BaseModel):
+    name: str
+    strassenklasse: Literal["Bundesstrasse", "Landesstrasse", "Kreisstrasse", "Sonstige_HVS"]
+    lon: float
+    lat: float
+
+
+class NetzanpassungRegel(BaseModel):
+    osm_ids: list[int] = Field(min_length=1)
+    aktion: Literal["sperren", "geschwindigkeit_begrenzen", "prioritaet_aendern"]
+    wert: Optional[float] = None
+
+    @model_validator(mode="after")
+    def _wert_bei_wertbasierten_aktionen_erforderlich(self):
+        if self.aktion in NETZANPASSUNG_AKTIONEN_MIT_WERT and self.wert is None:
+            raise ValueError("wert ist bei Aktion '{0}' erforderlich.".format(self.aktion))
+        return self
+
+
+class NetzbildungRequest(BaseModel):
+    zentralitaeten: list[Zentralitaet]
+    anbindungspunkte: list[Anbindungspunkt]
+    mode: Literal["nullfall", "planfall"]
+    vorgabe_saq: Optional[Literal["A", "B", "C", "D", "E", "F"]] = None
+    include_quell_ziel: bool = True
+    include_binnen: bool = True
+    include_durchgang: bool = True
+    netzanpassung_regeln: list[NetzanpassungRegel] = []
+    netzanpassung_label: Optional[str] = None
+
+
+_osm_network_gdf = None  # lazy-geladenes GeoDataFrame, siehe lifespan()
+
+
+def _load_osm_network():
+    columns = ["osm_id", "geom_25832", "len_m"] + OSM_NETWORK_ATTRIBUTE_COLUMNS
+    # keep_default_na=False + dtype=str fuer die Attributspalten: leere Zellen
+    # bleiben "" statt NaN, exakt wie csv.DictReader es im Plugin liefert --
+    # _ist_wahr()/_umfeldnutzung_zahl() sind auf dieses Verhalten angewiesen.
+    df = pd.read_csv(
+        OSM_NETWORK_CSV, usecols=columns,
+        dtype={c: str for c in OSM_NETWORK_ATTRIBUTE_COLUMNS},
+        keep_default_na=False,
+    )
+    geoms = shapely.from_wkb(df["geom_25832"].map(bytes.fromhex).to_numpy())
+    gdf = gpd.GeoDataFrame(
+        df[["osm_id", "len_m"] + OSM_NETWORK_ATTRIBUTE_COLUMNS],
+        geometry=geoms, crs="EPSG:25832",
+    )
+    gdf = gdf.to_crs(4326)
+    gdf = gdf.set_index("osm_id", drop=False)
+    gdf.sindex  # erzwingt den Aufbau des raeumlichen Index beim Start statt bei der ersten Anfrage
+    return gdf
+
+
+# Portiert aus auswertung_dialog.py::_aggregiere_spalte/_spalten_modus fuer
+# die Netzbezogene Auswertung. Anders als im Plugin (freie CSV mit
+# nutzergewaehlten Spalten) ist das Schema hier fix -- dieselben
+# Umfeldnutzungs-Spalten wie bei der Netzsegmentierung, ohne Auswahl-UI.
+NETZBEZOGEN_EXTRA_SPALTEN = ["einwohner", "einwohner_laermpunkte", "unfall_lkw", "luft_messstelle"]
+NETZBEZOGEN_SPALTEN_LABELS = {
+    "einwohner": "Einwohner",
+    "einwohner_laermpunkte": "Einwohner (Lärmpunkte)",
+    "unfall_lkw": "Lkw-Unfälle",
+    "luft_messstelle": "Luftmessstellen",
+}
+
+_extra_spalten_modus = {}  # {spalte: "Summe"|"Anzahl"}, einmalig in lifespan() berechnet
+
+
+def _spalten_modus_aus_gdf(gdf, spalte):
+    """Portiert aus auswertung_dialog.py::_spalten_modus -- 'Summe', falls
+    alle nicht-leeren Werte numerisch sind, sonst 'Anzahl'. Haengt nur von der
+    Spalte selbst ab (nicht von einer Way-ID-Auswahl), daher einmalig ueber
+    das komplette GeoDataFrame berechenbar statt je Anfrage neu."""
+    nicht_leer = gdf[spalte][gdf[spalte] != ""]
+    if len(nicht_leer) == 0:
+        return "Summe"
+    numerisch = pd.to_numeric(nicht_leer, errors="coerce")
+    return "Anzahl" if numerisch.isna().any() else "Summe"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global _osm_network_gdf, _extra_spalten_modus
+    if OSM_NETWORK_CSV.exists():
+        _osm_network_gdf = _load_osm_network()
+        _extra_spalten_modus = {s: _spalten_modus_aus_gdf(_osm_network_gdf, s) for s in NETZBEZOGEN_EXTRA_SPALTEN}
+    yield
+
+
+app = FastAPI(title="Lkw-NetzplanerNRW Web", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def _keine_asset_caches_waehrend_entwicklung(request, call_next):
+    """Ohne dies liefern manche Browser (u. a. die Vorschau-Umgebung dieses
+    Tools) index.html/app.js beharrlich aus dem Disk-Cache, auch nach einer
+    einfachen Neuladen -- StaticFiles setzt von sich aus keine
+    Cache-Control-Header. Fuer den lokalen Entwicklungsserver unproblematisch."""
+    response = await call_next(request)
+    if not request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _write_points_geojson(path, points, attribute_field):
+    features = [
+        {
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [p.lon, p.lat]},
+            "properties": {"id": idx, "name": p.name, attribute_field: getattr(p, attribute_field)},
+        }
+        for idx, p in enumerate(points, start=1)
+    ]
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"type": "FeatureCollection", "features": features}, f)
+
+
+@app.get("/api/config")
+def config():
+    return {
+        "hierarchiestufen": HIERARCHIESTUFEN,
+        "strassenklassen": STRASSENKLASSEN,
+        "saq_options": SAQ_OPTIONS,
+        "netzanpassung_aktionen": NETZANPASSUNG_AKTIONEN,
+        "netzanpassung_aktionen_mit_wert": sorted(NETZANPASSUNG_AKTIONEN_MIT_WERT),
+    }
+
+
+@app.get("/api/osm_netz")
+def osm_netz(min_lon: float, min_lat: float, max_lon: float, max_lat: float):
+    if _osm_network_gdf is None:
+        raise HTTPException(503, "OSM-Netz nicht verfügbar (Datei {0} nicht gefunden).".format(OSM_NETWORK_CSV))
+
+    idx = list(_osm_network_gdf.sindex.intersection((min_lon, min_lat, max_lon, max_lat)))
+    subset = _osm_network_gdf.iloc[idx]
+    subset = subset[subset.geometry.intersects(box(min_lon, min_lat, max_lon, max_lat))]
+
+    truncated = len(subset) > OSM_NETWORK_MAX_FEATURES
+    if truncated:
+        subset = subset.iloc[:OSM_NETWORK_MAX_FEATURES]
+
+    geojson = json.loads(subset.to_json())
+    geojson["truncated"] = truncated
+    return JSONResponse(geojson)
+
+
+class SegmentierungRequest(BaseModel):
+    features: list[dict]  # rohe GeoJSON-Features aus den aktuell sichtbaren Ergebnisnetzen
+
+
+def _netzzustand_von_properties(props):
+    """Portiert aus auswertung_dialog.py::_netzzustand_und_grade -- hier nur
+    fuer netz_ergebnis-Schema (vorgabe_saq_iterationsschritt), da die Website
+    keinen Einzelverbindungs-Modus kennt."""
+    merged = props.get("vorgabe_saq_iterationsschritt")
+    if not merged:
+        return None
+    if merged == "nullfall":
+        return "Nullfall"
+    return "Planfall (Ziel SAQ {0})".format(merged.split("_", 1)[1].upper())
+
+
+def _netzzustand_sortkey(label):
+    """Portiert aus auswertung_dialog.py::_netzzustand_sortkey -- Nullfall
+    immer zuerst, danach alphabetisch."""
+    return (0, "") if label == "Nullfall" else (1, label)
+
+
+@app.post("/api/segmentierung")
+def segmentierung(req: SegmentierungRequest):
+    if _osm_network_gdf is None:
+        raise HTTPException(503, "OSM-Netz nicht verfügbar (Datei {0} nicht gefunden).".format(OSM_NETWORK_CSV))
+
+    # Portiert aus auswertung_dialog.py::_netzzustand_kantendaten -- Vereinigung
+    # der befahrenen Way-IDs je Netzzustand, gezaehlt nach VFS/Verkehrsart.
+    kanten = {}
+    for feature in req.features:
+        props = feature.get("properties") or {}
+        netzzustand = _netzzustand_von_properties(props)
+        if netzzustand is None:
+            continue
+        way_ids = props.get("osm_way_ids") or []
+        vfs = props.get("vfs")
+        verkehrsart = props.get("verkehrsart")
+        for way_id in way_ids:
+            way_id = int(way_id)
+            eintrag = kanten.setdefault(netzzustand, {}).setdefault(way_id, {
+                "anzahl_verbindungen": 0,
+                "anzahl_vfs_i": 0, "anzahl_vfs_ii": 0, "anzahl_vfs_iii": 0, "anzahl_vfs_iv": 0,
+                "anzahl_quell_ziel": 0, "anzahl_binnen": 0, "anzahl_durchgang": 0,
+            })
+            eintrag["anzahl_verbindungen"] += 1
+            if vfs in VFS_WERTE:
+                eintrag["anzahl_vfs_{0}".format(vfs.lower())] += 1
+            if verkehrsart in VERKEHRSART_WERTE:
+                eintrag["anzahl_{0}".format(verkehrsart)] += 1
+
+    # Portiert aus auswertung_dialog.py::_schreibe_segmentiertes_netz --
+    # Geometrie + Umfeldnutzungs-Attribute kommen hier direkt aus dem bereits
+    # geladenen osm_network-GeoDataFrame statt aus einer separat hochgeladenen CSV.
+    features_out = []
+    uebersprungen = 0
+    for netzzustand, kanten_by_id in kanten.items():
+        for way_id, werte in kanten_by_id.items():
+            if way_id not in _osm_network_gdf.index:
+                uebersprungen += 1
+                continue
+            row = _osm_network_gdf.loc[way_id]
+
+            eigenschaften = {
+                "netzzustand": netzzustand,
+                "osm_id": way_id,
+                "vfs": _dominante_vfs(werte),
+                "anzahl_verbindungen": werte["anzahl_verbindungen"],
+                "anzahl_vfs_i": werte["anzahl_vfs_i"],
+                "anzahl_vfs_ii": werte["anzahl_vfs_ii"],
+                "anzahl_vfs_iii": werte["anzahl_vfs_iii"],
+                "anzahl_vfs_iv": werte["anzahl_vfs_iv"],
+                "anzahl_quell_ziel": werte["anzahl_quell_ziel"],
+                "anzahl_binnen": werte["anzahl_binnen"],
+                "anzahl_durchgang": werte["anzahl_durchgang"],
+                "angebaut_sensibel": "Ja" if _ist_wahr(row["angebaut_sensibel"]) else "Nein",
+                "einwohner": _umfeldnutzung_zahl(row["einwohner"]),
+                "einwohner_laermpunkte": _umfeldnutzung_zahl(row["einwohner_laermpunkte"]),
+                "unfall_lkw": _umfeldnutzung_zahl(row["unfall_lkw"]),
+                "luft_messstelle": _umfeldnutzung_zahl(row["luft_messstelle"]),
+            }
+            roh_nutzart = row["nutzart"] or ""
+            for name, slug in ALKIS_NUTZARTEN:
+                eigenschaften["nutzart_{0}".format(slug)] = 1 if name in roh_nutzart else 0
+
+            features_out.append({
+                "type": "Feature",
+                "properties": eigenschaften,
+                "geometry": mapping(row.geometry),
+            })
+
+    return JSONResponse({"type": "FeatureCollection", "features": features_out, "uebersprungen": uebersprungen})
+
+
+# Dieselbe Spaltenreihenfolge wie netzbildung_batch.py::columns -- das
+# Frontend haelt die Ergebnisnetze exakt in diesem Schema (roher
+# --output_format geojson-Output des Skripts), hier nur wieder zu einer
+# einzelnen GeoPackage-Datei zusammengefuehrt.
+ERGEBNIS_GPKG_COLUMNS = [
+    "id", "vfs", "verkehrsart", "von_id", "bis_id", "von_name", "bis_name",
+    "distance_km", "vorgabe_saq_iterationsschritt", "netzanpassung", "ll_geschw", "umwegfk",
+    "saq_ll_geschw", "saq_umwegfk", "osm_way_ids", "geometry",
+]
+
+
+@app.post("/api/export/gpkg")
+def export_gpkg(req: SegmentierungRequest):
+    """Fuehrt die aktuell angehakten Ergebnisnetze (eine Momentaufnahme, wie
+    Segmentierung/Auswertung) zu einer einzelnen GeoPackage-Datei zusammen --
+    dasselbe Spaltenschema wie der GPKG-Default-Output von
+    netzbildung_batch.py, damit die Datei sich wie ein Plugin-Ergebnis
+    weiterverarbeiten laesst (z. B. in QGIS oeffnen)."""
+    if not req.features:
+        raise HTTPException(400, "Keine Ergebnisnetze zum Exportieren.")
+
+    rows = []
+    for idx, feature in enumerate(req.features, start=1):
+        props = feature.get("properties") or {}
+        row = {col: props.get(col) for col in ERGEBNIS_GPKG_COLUMNS if col != "geometry"}
+        # ueber alle kombinierten Laeufe neu vergeben (jeder Lauf startet fuer
+        # sich bei 1) -- vermeidet doppelte ids beim Zusammenfuehren mehrerer
+        # Ergebnisnetze in eine Datei.
+        row["id"] = idx
+        row["osm_way_ids"] = json.dumps(row.get("osm_way_ids") or [])
+        row["geometry"] = shapely_shape(feature["geometry"])
+        rows.append(row)
+
+    gdf = gpd.GeoDataFrame(rows, geometry="geometry", crs="EPSG:4326")[ERGEBNIS_GPKG_COLUMNS]
+
+    tmpdir = tempfile.mkdtemp(prefix="lkw_export_")
+    path = Path(tmpdir) / "lkw_ergebnisnetze.gpkg"
+    gdf.to_file(path, layer="ergebnisnetze", driver="GPKG")
+
+    return FileResponse(
+        path,
+        media_type="application/geopackage+sqlite3",
+        filename="lkw_ergebnisnetze.gpkg",
+        background=BackgroundTask(shutil.rmtree, tmpdir, ignore_errors=True),
+    )
+
+
+@app.post("/api/auswertung/verbindungsbezogen")
+def auswertung_verbindungsbezogen(req: SegmentierungRequest):
+    """Portiert aus auswertung_dialog.py::_saq_verteilung -- Verteilung der
+    SAQ-Stufen (saq_ll_geschw) je Netzzustand. Braucht kein osm_network_gdf,
+    daher (anders als Netzsegmentierung/Netzbezogen) kein 503-Guard."""
+    counts = {}
+    totals = {}
+    for feature in req.features:
+        props = feature.get("properties") or {}
+        netzzustand = _netzzustand_von_properties(props)
+        if netzzustand is None:
+            continue
+        counts.setdefault(netzzustand, {g: 0 for g in SAQ_GRADES})
+        totals[netzzustand] = totals.get(netzzustand, 0) + 1
+        grade = props.get("saq_ll_geschw")
+        if grade in SAQ_GRADES:
+            counts[netzzustand][grade] += 1
+
+    netzzustaende = sorted(counts.keys(), key=_netzzustand_sortkey)
+
+    # Absolut: reine Anzahl je SAQ-Stufe. Relativ: dieselben Zahlen als Anteil
+    # (relative Haeufigkeit) an der Gesamtzahl des jeweiligen Netzzustands --
+    # zwei getrennte, einzeln anzeigbare Tabellen statt Anzahl+Anteil
+    # nebeneinander in einer Tabelle.
+    headers = ["SAQ-Stufe"] + ["{0} – Anzahl".format(nz) for nz in netzzustaende]
+    headers_relativ = ["SAQ-Stufe"] + ["{0} – Anteil %".format(nz) for nz in netzzustaende]
+
+    rows = []
+    rows_relativ = []
+    for grade in SAQ_GRADES:
+        row = [grade]
+        row_relativ = [grade]
+        for nz in netzzustaende:
+            anzahl = counts[nz][grade]
+            gesamt = totals[nz]
+            anteil = round(100.0 * anzahl / gesamt, 1) if gesamt else 0.0
+            row.append(str(anzahl))
+            row_relativ.append("{0:.1f}".format(anteil))
+        rows.append(row)
+        rows_relativ.append(row_relativ)
+
+    if netzzustaende:
+        rows.append(["Gesamt (n)"] + [str(totals[nz]) for nz in netzzustaende])
+        rows_relativ.append(["Gesamt (n)"] + ["{0:.1f}".format(100.0 if totals[nz] else 0.0) for nz in netzzustaende])
+
+    # Fuers Diagramm zusaetzlich reine Zahlenreihen (die Tabellen-Header
+    # kodieren den Netzzustand als Text-Suffix "<NZ> – Anzahl"/"<NZ> – Anteil
+    # %", das waere im Frontend fragil zurueckzuparsen; hier stattdessen
+    # direkt die vom Frontend-Balkendiagramm erwartete Form).
+    diagramm = {
+        "kategorien": SAQ_GRADES,
+        "serien": [{"name": nz, "werte": [counts[nz][g] for g in SAQ_GRADES]} for nz in netzzustaende],
+    }
+    diagramm_relativ = {
+        "kategorien": SAQ_GRADES,
+        "serien": [
+            {
+                "name": nz,
+                "werte": [round(100.0 * counts[nz][g] / totals[nz], 1) if totals[nz] else 0.0 for g in SAQ_GRADES],
+            }
+            for nz in netzzustaende
+        ],
+    }
+
+    return {
+        "headers": headers, "rows": rows, "headers_relativ": headers_relativ, "rows_relativ": rows_relativ,
+        "diagramm": diagramm, "diagramm_relativ": diagramm_relativ,
+    }
+
+
+@app.post("/api/auswertung/netzbezogen")
+def auswertung_netzbezogen(req: SegmentierungRequest):
+    """Portiert aus auswertung_dialog.py::_netzzustand_way_ids (Vereinigung
+    befahrener Way-IDs je Netzzustand, mehrfach befahrene Kante zaehlt
+    netzbezogen einmal), _laenge_kennzahlen (Laenge Gesamtnetz/sensibles Netz)
+    und _aggregiere_spalte (Summe/Anzahl je Zusatzspalte)."""
+    if _osm_network_gdf is None:
+        raise HTTPException(503, "OSM-Netz nicht verfügbar (Datei {0} nicht gefunden).".format(OSM_NETWORK_CSV))
+
+    way_ids_by_netzzustand = {}
+    for feature in req.features:
+        props = feature.get("properties") or {}
+        netzzustand = _netzzustand_von_properties(props)
+        if netzzustand is None:
+            continue
+        way_ids = props.get("osm_way_ids") or []
+        way_ids_by_netzzustand.setdefault(netzzustand, set()).update(int(w) for w in way_ids)
+
+    netzzustaende = sorted(way_ids_by_netzzustand.keys(), key=_netzzustand_sortkey)
+
+    kennzahlen = {}
+    for nz in netzzustaende:
+        way_ids = list(way_ids_by_netzzustand[nz])
+        gueltige_ids = [w for w in way_ids if w in _osm_network_gdf.index]
+        subset = _osm_network_gdf.loc[gueltige_ids] if gueltige_ids else _osm_network_gdf.iloc[0:0]
+
+        if len(subset):
+            gesamt_km = float(subset["len_m"].astype(float).sum()) / 1000.0
+            sensibel_maske = subset["angebaut_sensibel"].map(_ist_wahr)
+            sensibel_km = float(subset.loc[sensibel_maske, "len_m"].astype(float).sum()) / 1000.0
+        else:
+            gesamt_km = 0.0
+            sensibel_km = 0.0
+
+        extra = {}
+        for spalte in NETZBEZOGEN_EXTRA_SPALTEN:
+            modus = _extra_spalten_modus.get(spalte, "Anzahl")
+            werte = subset[spalte][subset[spalte] != ""] if len(subset) else subset[spalte]
+            extra[spalte] = float(werte.astype(float).sum()) if modus == "Summe" else len(werte)
+
+        # Nutzart einzeln je ALKIS-Nutzungsart auszaehlen (Substring-Match wie
+        # bei der Netzsegmentierung, siehe dort) statt nur einer einzelnen
+        # "hat ueberhaupt eine Nutzart"-Zaehlung -- eine Kante kann mehrere
+        # Nutzungsarten gleichzeitig haben, daher keine sich gegenseitig
+        # ausschliessenden Kategorien.
+        if len(subset):
+            nutzart_serie = subset["nutzart"]
+            nutzart_counts = {slug: int(nutzart_serie.str.contains(name, regex=False).sum()) for name, slug in ALKIS_NUTZARTEN}
+        else:
+            nutzart_counts = {slug: 0 for _, slug in ALKIS_NUTZARTEN}
+
+        kennzahlen[nz] = {
+            "anzahl_kanten": len(way_ids), "gesamt_km": gesamt_km, "sensibel_km": sensibel_km,
+            "extra": extra, "nutzart_counts": nutzart_counts,
+        }
+
+    headers = ["Kennzahl"] + netzzustaende
+    rows = [
+        ["Anzahl Kanten (eindeutig)"] + [str(kennzahlen[nz]["anzahl_kanten"]) for nz in netzzustaende],
+        ["Länge Gesamtnetz (km)"] + ["{0:.2f}".format(kennzahlen[nz]["gesamt_km"]) for nz in netzzustaende],
+        ["Länge sensibles Netz (km)"] + ["{0:.2f}".format(kennzahlen[nz]["sensibel_km"]) for nz in netzzustaende],
+    ]
+    for name, slug in ALKIS_NUTZARTEN:
+        row = ["Nutzart: {0} (Anzahl)".format(name)]
+        for nz in netzzustaende:
+            row.append(str(kennzahlen[nz]["nutzart_counts"][slug]))
+        rows.append(row)
+
+    for spalte in NETZBEZOGEN_EXTRA_SPALTEN:
+        modus = _extra_spalten_modus.get(spalte, "Anzahl")
+        label = "{0} ({1})".format(NETZBEZOGEN_SPALTEN_LABELS.get(spalte, spalte), modus)
+        row = [label]
+        for nz in netzzustaende:
+            wert = kennzahlen[nz]["extra"][spalte]
+            row.append("{0:.1f}".format(wert) if modus == "Summe" else str(int(wert)))
+        rows.append(row)
+
+    # Relative Sicht: "Anzahl"-Modus-Groessen (Zaehlungen) als Anteil an einer
+    # natuerlichen Bezugsgroesse (Anzahl Kanten bzw. Laenge Gesamtnetz) in
+    # Prozent. "Summe"-Modus-Spalten (z. B. Einwohner) bleiben unveraendert
+    # absolut -- eine "relative Haeufigkeit" ist fuer eine aufsummierte
+    # Personenzahl kein sinnvoller Begriff, anders als fuer eine Zaehlung.
+    headers_relativ = headers
+    rows_relativ = [
+        ["Anzahl Kanten (eindeutig)"] + [str(kennzahlen[nz]["anzahl_kanten"]) for nz in netzzustaende],
+        ["Länge Gesamtnetz (km)"] + ["{0:.2f}".format(kennzahlen[nz]["gesamt_km"]) for nz in netzzustaende],
+    ]
+    sensibel_row = ["Anteil sensibles Netz (%)"]
+    for nz in netzzustaende:
+        gesamt_km = kennzahlen[nz]["gesamt_km"]
+        anteil = round(100.0 * kennzahlen[nz]["sensibel_km"] / gesamt_km, 1) if gesamt_km else 0.0
+        sensibel_row.append("{0:.1f}".format(anteil))
+    rows_relativ.append(sensibel_row)
+
+    for name, slug in ALKIS_NUTZARTEN:
+        row = ["Nutzart: {0} (Anteil %)".format(name)]
+        for nz in netzzustaende:
+            anzahl_kanten = kennzahlen[nz]["anzahl_kanten"]
+            wert = kennzahlen[nz]["nutzart_counts"][slug]
+            anteil = round(100.0 * wert / anzahl_kanten, 1) if anzahl_kanten else 0.0
+            row.append("{0:.1f}".format(anteil))
+        rows_relativ.append(row)
+
+    for spalte in NETZBEZOGEN_EXTRA_SPALTEN:
+        modus = _extra_spalten_modus.get(spalte, "Anzahl")
+        basisname = NETZBEZOGEN_SPALTEN_LABELS.get(spalte, spalte)
+        if spalte == "einwohner_laermpunkte":
+            # Sonderfall: die einzige sinnvolle Bezugsgroesse fuer eine
+            # aufsummierte Personenzahl ist eine andere Personenzahl, keine
+            # Kantenzaehlung -- Anteil an der Einwohner-Summe (nicht an
+            # Anzahl Kanten wie bei den echten "Anzahl"-Modus-Spalten).
+            # "einwohner" selbst bleibt bewusst als Bezugsgroesse absolut
+            # (siehe unten, faellt in den "Summe"-Zweig wie im Absolut-Fall).
+            row = ["{0} -- Anteil an Einwohnern (%)".format(basisname)]
+            for nz in netzzustaende:
+                einwohner = kennzahlen[nz]["extra"]["einwohner"]
+                wert = kennzahlen[nz]["extra"][spalte]
+                anteil = round(100.0 * wert / einwohner, 1) if einwohner else 0.0
+                row.append("{0:.1f}".format(anteil))
+        elif modus == "Anzahl":
+            row = ["{0} (Anteil %)".format(basisname)]
+            for nz in netzzustaende:
+                anzahl_kanten = kennzahlen[nz]["anzahl_kanten"]
+                wert = kennzahlen[nz]["extra"][spalte]
+                anteil = round(100.0 * wert / anzahl_kanten, 1) if anzahl_kanten else 0.0
+                row.append("{0:.1f}".format(anteil))
+        else:
+            row = ["{0} (Summe)".format(basisname)] + ["{0:.1f}".format(kennzahlen[nz]["extra"][spalte]) for nz in netzzustaende]
+        rows_relativ.append(row)
+
+    return {"headers": headers, "rows": rows, "headers_relativ": headers_relativ, "rows_relativ": rows_relativ}
+
+
+@app.post("/api/netzbildung")
+def netzbildung(req: NetzbildungRequest):
+    if not req.zentralitaeten:
+        raise HTTPException(400, "Mindestens eine Zentralität erforderlich.")
+    if not req.anbindungspunkte:
+        raise HTTPException(400, "Mindestens ein Anbindungspunkt erforderlich.")
+    if req.mode == "planfall" and req.vorgabe_saq is None:
+        raise HTTPException(400, "vorgabe_saq ist bei mode=planfall erforderlich.")
+    if not (req.include_quell_ziel or req.include_binnen or req.include_durchgang):
+        raise HTTPException(400, "Mindestens eine Verkehrsart muss aktiv sein.")
+
+    with tempfile.TemporaryDirectory(prefix="lkw_netzbildung_") as tmpdir_raw:
+        tmpdir = Path(tmpdir_raw)
+        zentralitaeten_path = tmpdir / "zentralitaeten.geojson"
+        anbindungspunkte_path = tmpdir / "anbindungspunkte.geojson"
+        output_path = tmpdir / "ergebnis.geojson"
+
+        _write_points_geojson(zentralitaeten_path, req.zentralitaeten, "hierarchiestufe")
+        _write_points_geojson(anbindungspunkte_path, req.anbindungspunkte, "strassenklasse")
+
+        netzanpassung_regeln_path = None
+        if req.netzanpassung_regeln:
+            netzanpassung_regeln_path = tmpdir / "netzanpassung_regeln.json"
+            with open(netzanpassung_regeln_path, "w", encoding="utf-8") as f:
+                json.dump([r.model_dump() for r in req.netzanpassung_regeln], f)
+
+        cmd = [
+            sys.executable, str(NETZBILDUNG_SCRIPT),
+            "--zentralitaeten", str(zentralitaeten_path), "--zentralitaeten_layer", "zentralitaeten",
+            "--anbindungspunkte", str(anbindungspunkte_path), "--anbindungspunkte_layer", "anbindungspunkte",
+            "--include_quell_ziel" if req.include_quell_ziel else "--no-include_quell_ziel",
+            "--include_binnen" if req.include_binnen else "--no-include_binnen",
+            "--include_durchgang" if req.include_durchgang else "--no-include_durchgang",
+            "--gh_url", GH_URL,
+            "--mode", req.mode,
+            "--output", str(output_path), "--output_format", "geojson",
+        ]
+        if req.vorgabe_saq:
+            cmd += ["--vorgabe_saq", req.vorgabe_saq]
+        if netzanpassung_regeln_path is not None:
+            cmd += ["--netzanpassung_regeln", str(netzanpassung_regeln_path)]
+            if req.netzanpassung_label:
+                cmd += ["--netzanpassung_label", req.netzanpassung_label]
+
+        # Bekannter Gotcha (siehe WEB_SPEC.md/CLAUDE.md): falls dieser Prozess
+        # selbst aus einer QGIS/OSGeo4W-Shell heraus gestartet wird, wuerden
+        # vererbte PYTHONHOME/PYTHONPATH die site-Initialisierung des
+        # Subprozesses zum Absturz bringen.
+        env = os.environ.copy()
+        env.pop("PYTHONHOME", None)
+        env.pop("PYTHONPATH", None)
+
+        result = subprocess.run(cmd, capture_output=True, text=True, env=env)
+
+        if result.returncode != 0 or not output_path.exists():
+            detail = result.stderr.strip() or result.stdout.strip() or "netzbildung_batch.py fehlgeschlagen."
+            raise HTTPException(502, detail)
+
+        with open(output_path, "r", encoding="utf-8") as f:
+            geojson = json.load(f)
+
+    return JSONResponse(geojson)
+
+
+class VerflechtungsmatrixRequest(BaseModel):
+    zentralitaeten: list[Zentralitaet]
+    anbindungspunkte: list[Anbindungspunkt]
+    include_quell_ziel: bool = True
+    include_binnen: bool = True
+    include_durchgang: bool = True
+
+
+@app.post("/api/verflechtungsmatrix")
+def verflechtungsmatrix(req: VerflechtungsmatrixRequest):
+    """Vorschau der rohen Verflechtungsmatrix als Luftlinien (vor der
+    Umlegung), analog zum "Verflechtungsmatrix anzeigen"-Button im
+    QGIS-Plugin (_on_show_verflechtungsmatrix in lkw_netzplanung_dialog.py).
+    Ruft build_verflechtungsmatrix() direkt auf (kein Subprozess/GraphHopper
+    noetig, relations.py ist bewusst dependency-frei -- siehe Import oben)."""
+    if not req.zentralitaeten:
+        raise HTTPException(400, "Mindestens eine Zentralität erforderlich.")
+    if not req.anbindungspunkte:
+        raise HTTPException(400, "Mindestens ein Anbindungspunkt erforderlich.")
+    if not (req.include_quell_ziel or req.include_binnen or req.include_durchgang):
+        raise HTTPException(400, "Mindestens eine Verkehrsart muss aktiv sein.")
+
+    zentralitaeten = [
+        {"id": i, "name": p.name, "hierarchiestufe": p.hierarchiestufe, "lon": p.lon, "lat": p.lat}
+        for i, p in enumerate(req.zentralitaeten, start=1)
+    ]
+    anbindungspunkte = [
+        {"id": i, "name": p.name, "strassenklasse": p.strassenklasse, "lon": p.lon, "lat": p.lat}
+        for i, p in enumerate(req.anbindungspunkte, start=1)
+    ]
+
+    try:
+        relations = build_verflechtungsmatrix(
+            zentralitaeten, anbindungspunkte,
+            include_quell_ziel=req.include_quell_ziel,
+            include_binnen=req.include_binnen,
+            include_durchgang=req.include_durchgang,
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+    features = [
+        {
+            "type": "Feature",
+            "properties": {
+                "relation_id": rel["relation_id"],
+                "verkehrsart": rel["verkehrsart"],
+                "von_name": rel["von_name"] or str(rel["von_id"]),
+                "bis_name": rel["bis_name"] or str(rel["bis_id"]),
+                "hierarchiestufe": rel["hierarchiestufe"],
+                "strassenklasse": rel["strassenklasse"],
+                "vfs": rel["vfs"],
+            },
+            "geometry": {
+                "type": "LineString",
+                "coordinates": [[rel["start_lon"], rel["start_lat"]], [rel["end_lon"], rel["end_lat"]]],
+            },
+        }
+        for rel in relations
+    ]
+    return JSONResponse({"type": "FeatureCollection", "features": features})
+
+
+# Statisches Frontend zuletzt mounten, damit die /api/*-Routen oben Vorrang haben.
+app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
