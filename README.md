@@ -9,20 +9,15 @@ Auswertungen — nutzbar im Browser, ohne QGIS-Installation.
 `core/` ist dieselbe, unveränderte Methodik-Basis wie im QGIS-Plugin
 (separates Repository) — hier bewusst dupliziert statt per Submodule
 eingebunden, um beide Repos unabhängig voneinander klonen/deployen zu
-können. Änderungen an der Methodik müssen manuell in beiden Repos
-nachgezogen werden.
+können. Dieses Repo ist seit 2026-08-05 die kanonische Quelle für `core/`
+und `web/`; Änderungen an der Methodik, die auch das QGIS-Plugin betreffen,
+werden manuell dorthin nachgezogen (nicht umgekehrt).
 
-## Architektur
-
-```
-web/frontend/   reines HTML/JS + MapLibre GL JS, kein Build-Tooling
-web/backend/    FastAPI, ruft core/netzbildung_batch.py per Subprozess auf
-                 (GeoJSON statt GeoPackage) bzw. core/relations.py und
-                 core/graphhopper_routing.py direkt (kein Subprozess-
-                 Overhead, da beide ohne geopandas auskommen)
-core/           Methodik: Verflechtungsmatrix, GraphHopper-Custom-Model,
-                 RIN08-SAQ-Bewertung, Netzbildung ueber mehrere Relationen
-```
+Architektur, vollständige API-Referenz, GUI-Struktur und die Begründung
+nicht offensichtlicher Design-Entscheidungen stehen in
+[WEB_SPEC.md](WEB_SPEC.md); der Nutzer-Workflow in
+[WEB_ANLEITUNG.md](WEB_ANLEITUNG.md). Beide vor größeren Änderungen lesen
+und in derselben Änderung aktuell halten.
 
 ## Voraussetzungen
 
@@ -48,31 +43,11 @@ uvicorn main:app --reload --app-dir web/backend
 Frontend wird vom Backend mit ausgeliefert — danach reicht
 `http://localhost:8000` im Browser.
 
-## Funktionsumfang
-
-- **Netzbildung**: Zentralitäten/Anbindungspunkte per Kartenklick erfassen,
-  Nullfall- oder Planfall-Berechnung (Ziel-SAQ) über die volle
-  Verflechtungsmatrix.
-- **Netzanpassung**: einzelne OSM-Kanten sperren, in der Geschwindigkeit
-  begrenzen oder in der Priorität ändern (optionaler Zusatz zum
-  Berechnen-Lauf).
-- **Verflechtungsmatrix-Vorschau**: Luftlinien der abgeleiteten Relationen
-  vor der Umlegung, farblich nach Verkehrsart (analog zum QGIS-Plugin).
-- **OSM-Netz-Anzeige**: Way-IDs im sichtbaren Kartenausschnitt, Klick auf
-  eine Kante übernimmt die ID in die Netzanpassung.
-- **Netzsegmentierung**: ein ausgewähltes Ergebnisnetz in einzelne
-  OSM-Kanten aufgelöst (dominante VFS-Stufe, Verbindungszählung,
-  Umfeldnutzungs-Attribute), mit Hervorhebung der angeklickten Kante.
-- **Auswertung**: verbindungsbezogen (SAQ-Verteilung) und netzbezogen
-  (Netz-Kennzahlen inkl. Nutzart je ALKIS-Kategorie), frei wählbare
-  Netzzustände (auch paarweiser Vergleich), Tabelle oder Diagramm,
-  absolut oder relativ.
-- **Export**: Ergebnisnetze als GeoPackage, Auswertungen als CSV (immer
-  alle bislang gebildeten Netzzustände, unabhängig von der aktuellen
-  Auswertungs-Auswahl).
-
 ## Zugehörige Dokumentation
 
+- [WEB_SPEC.md](WEB_SPEC.md) — Architektur, API-Referenz, GUI-Struktur,
+  Design-Entscheidungen.
+- [WEB_ANLEITUNG.md](WEB_ANLEITUNG.md) — Nutzer-Workflow.
 - `SPEC.md` — Methodik-Spezifikation (Formeln, RIN08-SAQ,
   CLI-Referenz von `core/`); ursprünglich für das QGIS-Plugin geschrieben,
   die Berechnungslogik in `core/` ist aber identisch zu dieser Web-App.

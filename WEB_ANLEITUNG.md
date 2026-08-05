@@ -1,0 +1,126 @@
+# Anleitung: Lkw-NetzplanerNRW (Web-App)
+
+Diese Anleitung richtet sich an Nutzer:innen der Web-App. Technische Details
+zu API/Architektur stehen in [WEB_SPEC.md](WEB_SPEC.md), zur zugrunde
+liegenden Methodik in [SPEC.md](SPEC.md).
+
+## 1. Was die Web-App macht
+
+Wie das QGIS-Plugin: berechnet für Lkw-Verkehr in Städten Nullfall-/
+Planfall-Routen über einen lokalen GraphHopper-Server, bewertet sie nach
+Straßenangebotsqualität (SAQ, RIN08) und liefert Auswertungen — im Browser,
+ohne QGIS-Installation. Anders als das Plugin gibt es nur den Netzbildungs-
+Modus (keine Einzelverbindung): du gibst Innergemeindliche Zentralitäten und
+Anbindungspunkte vor, die Web-App leitet daraus automatisch alle sinnvollen
+Verbindungen ab.
+
+## 2. Voraussetzungen
+
+1. **Ein laufender GraphHopper-Server** (Standard `http://localhost:8988`,
+   per Umgebungsvariable `LKW_GH_URL` änderbar), mit dem Custom-EncodedValue
+   `angebaut_sensibel`. Ohne das schlägt jede Planfall-Berechnung fehl.
+2. **Backend gestartet**: `uvicorn main:app --reload --app-dir web/backend`,
+   danach `http://localhost:8000` im Browser öffnen.
+3. Optional: eine `osm_network.csv` neben dem Projektordner (Pfad per
+   `LKW_OSM_NETWORK_CSV` änderbar) für OSM-Way-ID-Anzeige, Segmentierung und
+   die netzbezogene Auswertung. Ohne sie funktionieren Netzbildung,
+   Verflechtungsmatrix-Vorschau und die verbindungsbezogene Auswertung
+   trotzdem.
+
+## 3. Die drei Ansichten
+
+Oben im Panel wechselst du zwischen **Hauptseite**, **Auswertung** und
+**Import & Export** — alle drei greifen auf denselben, im Browser gehaltenen
+Stand zu (Punkte, Ergebnisnetze). Ein Neuladen der Seite verwirft diesen
+Stand — nutze dafür den GeoPackage-Export unter "Import & Export"
+(Abschnitt 9).
+
+## 4. Punkte erfassen (Hauptseite)
+
+Unter "Erfassungsmodus" wählst du **Innergemeindliche Zentralität** oder
+**Anbindungspunkt** und klickst auf die Karte. Im aufklappenden Popup gibst
+du einen Namen und die Kategorie an (Hierarchiestufe A–D für Zentralitäten,
+Straßenklasse für Anbindungspunkte) und bestätigst mit "Hinzufügen". Punkte
+erscheinen in den Listen darunter und lassen sich dort einzeln über "×"
+wieder entfernen.
+
+## 5. OSM-Netz anzeigen (optional)
+
+Haken bei "OSM-Way-IDs anzeigen" setzen und ausreichend reinzoomen (ab
+Zoomstufe 13): die sichtbaren OSM-Kanten werden mit ihrer Way-ID
+beschriftet. Ein Klick auf eine Kante übernimmt ihre ID direkt in das
+Textfeld der Netzanpassung (Abschnitt 6).
+
+## 6. Netzanpassung (optional)
+
+Einzelne OSM-Kanten für den nächsten Berechnen-Lauf sperren, in der
+Geschwindigkeit begrenzen oder in der Priorität ändern: Way-IDs
+(kommagetrennt oder per Klick aus dem OSM-Netz, siehe oben), Aktion und bei
+Bedarf einen Wert eintragen, "Regel hinzufügen". Optional eine Bezeichnung
+vergeben, die in den Ergebnisnetz-Namen einfließt.
+
+## 7. Verflechtungsmatrix-Vorschau (optional)
+
+Vor der eigentlichen Berechnung zeigt "Verflechtungsmatrix anzeigen" die
+abgeleiteten Relationen als gestrichelte Luftlinien auf der Karte —
+eingefärbt nach Verkehrsart (Quell-/Zielverkehr blau, Binnenverkehr grün,
+Durchgangsverkehr violett). Nützlich, um vor einer (potenziell langen)
+Berechnung zu prüfen, ob die Verflechtungsmatrix plausibel aussieht. Braucht
+keinen GraphHopper-Server.
+
+## 8. Berechnen
+
+Unter "Berechnung" **Nullfall** oder **Planfall** (mit Ziel-SAQ) wählen,
+gewünschte Verkehrsarten ankreuzen, "Berechnen" klicken. Ein Planfall-Lauf
+legt automatisch ZWEI Einträge in "Ergebnisnetze" an (Nullfall und
+Planfall), da die Methodik beide zum Vergleich mitliefert. Jeder
+Berechnen-Lauf bleibt erhalten; über die Häkchen in der Liste steuerst du,
+welche Ergebnisnetze gerade auf der Karte sichtbar sind.
+
+### Netz in Kanten segmentieren
+
+Unter der Ergebnisnetze-Liste: ein **einzelnes** Ergebnisnetz aus dem
+Dropdown wählen (nicht mehrere gleichzeitig), "Netz in Kanten
+segmentieren" klicken. Das Ergebnis erscheint als eigener Eintrag
+"`<Ergebnisnetz>`\_segmentiert" in der Liste — eine abgeleitete Ansicht, die
+das Netz in einzelne OSM-Kanten mit dominanter VFS-Stufe und
+Verbindungszählung auflöst. Ein Klick auf eine segmentierte Kante hebt sie
+schwarz hervor und öffnet ein Popup mit allen Attributen (Nutzart,
+Einwohner, Lärmpunkte, Lkw-Unfälle, Luftmessstellen). Braucht
+`osm_network.csv`.
+
+## 9. Auswertung
+
+In der Ansicht "Auswertung" wählst du zunächst unter "Netzzustände für die
+Auswertung", welche Ergebnisnetze in die Auswertung einfließen sollen —
+unabhängig von den Kartenhäkchen auf der Hauptseite. Für einen paarweisen
+Vergleich genau zwei auswählen, es sind aber auch mehr möglich.
+
+- **Verbindungsbezogen**: SAQ-Verteilung je Netzzustand.
+- **Netzbezogen**: Netz-Kennzahlen je Netzzustand (Länge, sensibles Netz,
+  Nutzart je ALKIS-Kategorie, Einwohner, Lärmpunkte, Lkw-Unfälle,
+  Luftmessstellen). Braucht `osm_network.csv`.
+
+Jeweils per "Auswertung anzeigen" als Momentaufnahme berechnet — eine
+spätere Änderung der Netzzustand-Auswahl aktualisiert die Anzeige NICHT
+automatisch, dafür erneut klicken. Tabelle/Diagramm und Absolut/Relativ %
+sind unabhängig voneinander umschaltbar.
+
+## 10. Import & Export
+
+- **Innergemeindliche Zentralitäten & Anbindungspunkte**: als GeoPackage
+  exportieren (Layer `zentralitaeten`/`anbindungspunkte`, dasselbe Format
+  wie die CLI-Eingabe von `core/netzbildung_batch.py`) oder eine solche
+  Datei importieren — der Import **ergänzt** die aktuell erfassten Punkte,
+  ersetzt sie nicht.
+- **Ergebnisnetze**: die aktuell auf der Hauptseite angehakten Ergebnisnetze
+  als eine GeoPackage-Datei exportieren.
+- **Auswertung**: Verbindungsbezogen/Netzbezogen je als CSV — enthält immer
+  ALLE bislang gebildeten Netzzustände (nicht nur die für die Anzeige
+  ausgewählten), im zuletzt in der Auswertung gewählten Modus
+  (Absolut/Relativ %).
+
+## 11. Quellenangabe
+
+Unten rechts im Fenster: ein kleiner "ⓘ"-Button, der Autor, Fördergeber und
+Zitierweise der methodischen Grundlage anzeigt.

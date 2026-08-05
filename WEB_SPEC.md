@@ -1,0 +1,156 @@
+# WEB_SPEC.md — Technische Referenz der Website-Variante
+
+Website-Variante des QGIS-Plugins "Lkw-NetzplanerNRW", nutzbar im Browser
+ohne QGIS-Installation. Diese Datei ist die technische Referenz (Architektur,
+API, GUI-Struktur, Design-Entscheidungen) — für die zugrunde liegende
+Methodik (RIN08-SAQ-Formeln, Verflechtungsmatrix-Regeln, Custom-Model-Aufbau)
+siehe [SPEC.md](SPEC.md), die für das QGIS-Plugin geschrieben wurde, aber
+identisch für `core/` gilt. Für den Nutzer-Workflow siehe
+[WEB_ANLEITUNG.md](WEB_ANLEITUNG.md).
+
+## Architektur
+
+```
+web/frontend/   reines HTML/JS + MapLibre GL JS, kein Build-Tooling,
+                 vom Backend mit ausgeliefert (StaticFiles)
+web/backend/    FastAPI (web/backend/main.py)
+core/           dieselbe Methodik-Basis wie das QGIS-Plugin (relations.py,
+                 graphhopper_routing.py, netzbildung_batch.py, calcsaq.py)
+```
+
+Zwei unterschiedliche Aufrufwege in `core/`, je nach Bedarf:
+- **Subprozess** (`/api/netzbildung`): ruft `core/netzbildung_batch.py` per
+  `subprocess.run()` auf, analog zum Plugin-Muster in
+  `_start_process()`/`lkw_netzplanung_dialog.py` — inkl. dem dort bekannten
+  Gotcha, `PYTHONHOME`/`PYTHONPATH` aus der Subprozess-Umgebung zu entfernen,
+  falls das Backend selbst aus einer QGIS/OSGeo4W-Shell heraus gestartet wird.
+- **Direkter Import** (`/api/verflechtungsmatrix`): ruft
+  `core/relations.py::build_verflechtungsmatrix()` direkt auf, ohne
+  Subprozess-Overhead — funktioniert nur, weil `relations.py` bewusst frei
+  von geopandas/pandas ist (siehe dortiger Docstring).
+
+## Starten (Entwicklung)
+
+```
+uvicorn main:app --reload --app-dir web/backend
+```
+
+Frontend wird vom Backend mitgeliefert — `http://localhost:8000` im Browser.
+
+### Umgebungsvariablen
+
+| Variable | Default | Zweck |
+|---|---|---|
+| `LKW_GH_URL` | `http://localhost:8988` | GraphHopper-Server-URL |
+| `LKW_OSM_NETWORK_CSV` | `osm_network.csv` neben `qgis_lkw_tool/` | Postgres-Export (osm_id, geom_25832 als EWKB-Hex, Umfeldnutzungs-Attribute); ohne diese Datei laufen Netzbildung, Verflechtungsmatrix-Vorschau und die verbindungsbezogene Auswertung trotzdem — OSM-Netz-Anzeige, Segmentierung und netzbezogene Auswertung liefern dann `503`. |
+
+### Bekannte Eigenheit der lokalen Preview-Umgebung
+
+Ohne die `_keine_asset_caches_waehrend_entwicklung`-Middleware in `main.py`
+(setzt `Cache-Control: no-store` auf alles außer `/api/*`) liefern manche
+Browser `index.html`/`app.js` beharrlich aus dem Disk-Cache, auch nach
+Reload. Beim Testen über die Browser-Automatisierung in einer Claude-Code-
+Sitzung reicht selbst das teils nicht zuverlässig — Cache-Busting-Query
+(`?cb=...`) auf die Navigation UND ein frisches `fetch('/app.js?v=' +
+Date.now(), {cache:'no-store'})` + `eval()` sind nötig, um wirklich den
+aktuellen Stand zu testen. Bei mehrfacher Skript-Injektion in denselben Tab
+addieren sich Event-Listener (jede Injektion registriert ihre eigenen) —
+Symptome wie "Klick tut scheinbar nichts" oder "Wert verdoppelt sich" sind
+fast immer dieser Test-Artefakt, kein echter Bug. Für zuverlässige Tests:
+neuen Tab öffnen, einmal cache-bustend navigieren, einmal `app.js` frisch
+injizieren, dann testen.
+
+## GUI-Struktur
+
+Eine Seite (`index.html`/`app.js`), drei per Nav-Leiste umschaltbare
+Ansichten (`#bedienung-ansicht`/`#auswertung-ansicht`/`#export-ansicht`,
+gesteuert über `updateAnsicht()` in `app.js`) — kein serverseitiges Routing,
+kein Neuladen.
+
+### Hauptseite (`#bedienung-ansicht`)
+- Erfassungsmodus (Innergemeindliche Zentralität / Anbindungspunkt) per
+  Kartenklick, Popup-Formular für Name + Kategorie
+  (Hierarchiestufe A–D bzw. Straßenklasse)
+- OSM-Netz-Anzeige (Way-IDs im sichtbaren Ausschnitt, ab Zoom 13, Klick auf
+  Kante übernimmt die ID in die Netzanpassung)
+- Netzanpassung (optional): OSM-Way-IDs sperren / Geschwindigkeit begrenzen /
+  Priorität ändern
+- Verflechtungsmatrix-Vorschau: Luftlinien vor der Umlegung, farblich nach
+  Verkehrsart (siehe unten)
+- Berechnung (Nullfall/Planfall) → Ergebnisnetze-Liste
+- Netzsegmentierung: genau EIN ausgewähltes Ergebnisnetz in einzelne
+  OSM-Kanten aufgelöst
+
+### Auswertung (`#auswertung-ansicht`)
+- Eigene Netzzustand-Auswahl (`auswertungAuswahl`, ein `Set` von
+  Ergebnis-IDs) — unabhängig von den Kartenhäkchen der Ergebnisnetze-Liste
+- Verbindungsbezogen (SAQ-Verteilung) und Netzbezogen (Netz-Kennzahlen),
+  je mit Tabelle/Diagramm-Umschaltung und Absolut/Relativ-Umschaltung
+
+### Import & Export (`#export-ansicht`)
+- Innergemeindliche Zentralitäten & Anbindungspunkte als GeoPackage
+  exportieren/importieren
+- Ergebnisnetze als GeoPackage exportieren
+- Auswertungen (Verbindungsbezogen/Netzbezogen) als CSV exportieren
+
+## API-Referenz
+
+Alle POST-Endpunkte erwarten/liefern JSON, außer wo vermerkt.
+
+| Endpunkt | Zweck |
+|---|---|
+| `GET /api/config` | Erlaubte Werte (Hierarchiestufen, Straßenklassen, SAQ-Optionen, Netzanpassungs-Aktionen) |
+| `GET /api/osm_netz` | OSM-Kanten im Kartenausschnitt (Bounding Box als Query-Parameter), gedeckelt auf `OSM_NETWORK_MAX_FEATURES=5000` |
+| `POST /api/netzbildung` | Nullfall-/Planfall-Berechnung über die volle Verflechtungsmatrix (Subprozess, siehe oben) |
+| `POST /api/verflechtungsmatrix` | Luftlinien-Vorschau der Relationen vor der Umlegung (Direktimport, kein GraphHopper nötig) |
+| `POST /api/segmentierung` | Zerlegt die übergebenen Ergebnisnetz-Features in einzelne OSM-Kanten mit VFS-/Verkehrsart-/Umfeldnutzungs-Attributen |
+| `POST /api/auswertung/verbindungsbezogen` | SAQ-Verteilung je Netzzustand (braucht kein `osm_network.csv`) |
+| `POST /api/auswertung/netzbezogen` | Netz-Kennzahlen je Netzzustand (Länge, Nutzart je ALKIS-Kategorie ohne Friedhof, Einwohner, Unfälle, Luftmessstellen) |
+| `POST /api/export/gpkg` | Ergebnisnetze als GeoPackage (ein Layer `ergebnisnetze`) |
+| `POST /api/export/punkte` | Zentralitäten/Anbindungspunkte als GeoPackage (Layer `zentralitaeten`/`anbindungspunkte`) |
+| `POST /api/import/punkte` (multipart) | Liest eine solche GeoPackage-Datei zurück |
+
+`/api/segmentierung`, `/api/auswertung/*` und `/api/export/gpkg` teilen sich
+das Request-Schema `{"features": [...]}` (rohe GeoJSON-Features aus dem
+Ergebnisnetz-Response von `/api/netzbildung`).
+
+## Design-Entscheidungen (nicht aus dem Code allein ersichtlich)
+
+- **Momentaufnahme-Pattern**: Segmentierung und Auswertung berechnen sich
+  ausschließlich per Knopfdruck aus dem *zu diesem Zeitpunkt* ausgewählten
+  Stand — spätere Änderungen an Häkchen/Auswahl lösen KEINE automatische
+  Neuberechnung aus. Bewusst so entschieden, nachdem eine frühere reaktive
+  Kopplung zu verwirrendem Verhalten führte (Segmentierung verschwand beim
+  Abwählen des letzten Ergebnisnetzes, obwohl der Nutzer die Segmentierung
+  unabhängig ein-/ausblenden wollte).
+- **Netzzustand-Aufteilung bei Planfall**: `netzbildung_batch.py` liefert bei
+  `mode=planfall` je Relation ZWEI Zeilen (Nullfall + Planfall) in einer
+  Antwort. Das Frontend teilt diese beim Empfang nach
+  `vorgabe_saq_iterationsschritt` auf und legt zwei getrennte Ergebnisnetz-
+  Einträge an (`addErgebnis()` je Gruppe) — sonst würde die mitgelieferte
+  Nullfall-Route unsichtbar in der Planfall-Farbe mitlaufen.
+- **Segmentierung: genau ein Ergebnisnetz**: bewusst kein Mehrfach-Select
+  mehr (frühere Version summierte alle angehakten Ergebnisnetze) — der Name
+  des Ergebnisses ("`<Ergebnisnetz>`\_segmentiert") wäre bei mehreren
+  Quellen nicht mehr eindeutig herleitbar.
+- **CSV-Export ist von der Auswertungs-Auswahl entkoppelt**: exportiert
+  immer ALLE bislang gebildeten Netzzustände (frischer Request mit
+  `state.ergebnisse.flatMap(...)`), unabhängig davon, was gerade in der
+  Tabelle angezeigt wird.
+- **GeoPackage-Export-Schemas sind bewusst kompatibel zu `core/`**:
+  `/api/export/punkte` schreibt exakt das Eingabeformat, das
+  `netzbildung_batch.py --zentralitaeten/--anbindungspunkte` erwartet;
+  `/api/export/gpkg` nutzt dieselbe Spaltenreihenfolge wie der
+  GPKG-Default-Output von `netzbildung_batch.py`. Beide Dateien lassen sich
+  dadurch auch außerhalb der Web-App weiterverwenden (CLI, QGIS-Plugin).
+- **Farbcodes**: Netzzustände (Nullfall/Planfall A–F) nutzen
+  `NETZZUSTAND_FARBEN` in `app.js`; die Verflechtungsmatrix-Vorschau nutzt
+  stattdessen `VERKEHRSART_FARBEN` (1:1 aus `lkw_netzplanung_dialog.py`
+  übernommen: `quell_ziel` blau `#1f78b4`, `binnen` grün `#33a02c`,
+  `durchgang` violett `#6a3d9a`) — zwei unabhängige Farbschemata für zwei
+  unterschiedliche Kategorisierungen derselben Karte.
+- **Segmentierungs-Kanten-Hervorhebung**: eigener Layer
+  `segmentierung-hervorhebung`, per Filter auf genau die geklickte
+  `osm_id`+`netzzustand`-Kombination beschränkt (nicht nur `osm_id`, da
+  dieselbe Kante in mehreren Netzzuständen auftauchen kann). Farbe: Schwarz
+  (`#000000`).
