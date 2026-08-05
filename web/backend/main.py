@@ -13,6 +13,7 @@ Start (Entwicklung):
     uvicorn main:app --reload
 """
 
+import io
 import json
 import os
 import shutil
@@ -26,6 +27,7 @@ from typing import Literal, Optional
 
 import geopandas as gpd
 import pandas as pd
+import requests
 import shapely
 from shapely.geometry import box, mapping, Point, shape as shapely_shape
 
@@ -90,6 +92,43 @@ ALKIS_NUTZARTEN = [
 # vollstaendige ALKIS_NUTZARTEN-Liste oben, unveraendert.
 ALKIS_NUTZARTEN_AUSWERTUNG = [t for t in ALKIS_NUTZARTEN if t[1] != "friedhof"]
 _WAHR_WERTE = {"true", "t", "1", "yes", "ja"}
+
+# Referenzlayer aus amtlichen WFS-Diensten (NRW), 1:1 uebernommen aus
+# lkw_netzplanung_dialog.py::_on_toggle_sevas_layer/_on_toggle_alkis_layer --
+# dort per QGIS-eigenem WFS-Provider geladen, hier per eigenem GetFeature-
+# Request + GML-Parsing (siehe _wfs_getfeature unten), weil der Browser
+# selbst mangels CORS-Freigabe der Dienste nicht direkt fragen kann.
+SEVAS_WFS_URL = "https://sevas.nrw.de/osm/sevas"
+SEVAS_TYPENAME = "ms:restriktionen_segmente"
+SEVAS_MAX_FEATURES = 3000
+
+ALKIS_WFS_URL = "https://www.wfs.nrw.de/geobasis/wfs_nw_alkis_vereinfacht"
+ALKIS_TYPENAME = "ave:Nutzung"
+ALKIS_MAX_FEATURES = 3000
+
+
+def _wfs_getfeature(url, typename, bbox, achsreihenfolge, max_features):
+    """GetFeature-Request (WFS 2.0.0, KVP) gegen einen der beiden NRW-Dienste,
+    Ergebnis als GML geparst. Beide Dienste verlangen fuer EPSG:4326 im BBOX-
+    Parameter zwingend lat,lon-Reihenfolge (ISO-19128-Achsreihenfolge fuer
+    dieses CRS) -- empirisch ermittelt, nicht aus einer Doku: lon,lat wird
+    kommentarlos mit `numberReturned=0` beantwortet statt mit einem Fehler.
+    achsreihenfolge bleibt trotzdem ein Parameter statt hartkodiert, falls ein
+    kuenftig hinzugefuegter dritter WFS-Dienst sich anders verhaelt."""
+    min_lon, min_lat, max_lon, max_lat = bbox
+    bbox_teile = (
+        (min_lon, min_lat, max_lon, max_lat) if achsreihenfolge == "lonlat"
+        else (min_lat, min_lon, max_lat, max_lon)
+    )
+    params = {
+        "SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature",
+        "TYPENAMES": typename, "SRSNAME": "EPSG:4326",
+        "BBOX": "{0},{1},{2},{3},EPSG:4326".format(*bbox_teile),
+        "COUNT": str(max_features),
+    }
+    response = requests.get(url, params=params, timeout=30)
+    response.raise_for_status()
+    return gpd.read_file(io.BytesIO(response.content))
 
 
 def _ist_wahr(wert):
@@ -263,6 +302,51 @@ def osm_netz(min_lon: float, min_lat: float, max_lon: float, max_lat: float):
         subset = subset.iloc[:OSM_NETWORK_MAX_FEATURES]
 
     geojson = json.loads(subset.to_json())
+    geojson["truncated"] = truncated
+    return JSONResponse(geojson)
+
+
+@app.get("/api/sevas_wfs")
+def sevas_wfs(min_lon: float, min_lat: float, max_lon: float, max_lat: float):
+    try:
+        gdf = _wfs_getfeature(
+            SEVAS_WFS_URL, SEVAS_TYPENAME, (min_lon, min_lat, max_lon, max_lat),
+            achsreihenfolge="latlon", max_features=SEVAS_MAX_FEATURES,
+        )
+    except requests.RequestException:
+        raise HTTPException(502, "SEVAS-WFS (sevas.nrw.de) nicht erreichbar.")
+
+    if gdf.empty:
+        return JSONResponse({"type": "FeatureCollection", "features": [], "truncated": False})
+
+    truncated = len(gdf) >= SEVAS_MAX_FEATURES
+    geojson = json.loads(gdf.to_json())
+    geojson["truncated"] = truncated
+    return JSONResponse(geojson)
+
+
+@app.get("/api/alkis_wfs")
+def alkis_wfs(min_lon: float, min_lat: float, max_lon: float, max_lat: float):
+    try:
+        gdf = _wfs_getfeature(
+            ALKIS_WFS_URL, ALKIS_TYPENAME, (min_lon, min_lat, max_lon, max_lat),
+            achsreihenfolge="latlon", max_features=ALKIS_MAX_FEATURES,
+        )
+    except requests.RequestException:
+        raise HTTPException(502, "ALKIS-Vereinfacht-WFS (wfs.nrw.de) nicht erreichbar.")
+
+    truncated = len(gdf) >= ALKIS_MAX_FEATURES
+    # 1. Gliederungsebene wie im Plugin (setSubsetString() dort): nur die 6
+    # Nutzungsarten, die auch im OSM-Netzgraphen als sensibel gelten.
+    if not gdf.empty and "nutzart" in gdf.columns:
+        alkis_namen = {name for name, _ in ALKIS_NUTZARTEN}
+        gdf = gdf[gdf["nutzart"].isin(alkis_namen)]
+
+    if gdf.empty:
+        return JSONResponse({"type": "FeatureCollection", "features": [], "truncated": truncated})
+
+    spalten = [c for c in ("nutzart", "bez", "geometry") if c in gdf.columns]
+    geojson = json.loads(gdf[spalten].to_json())
     geojson["truncated"] = truncated
     return JSONResponse(geojson)
 

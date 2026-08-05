@@ -74,6 +74,28 @@ const OSM_NETZ_LINE_LAYER_ID = "osm-netz-linien";
 const OSM_NETZ_LABEL_LAYER_ID = "osm-netz-beschriftung";
 const OSM_NETZ_MIN_ZOOM = 13;
 
+// Amtliche WFS-Referenzlayer (nur NRW), 1:1 aus lkw_netzplanung_dialog.py
+// uebernommen (SEVAS_FARBE/ALKIS_NUTZARTEN_FARBEN dort). Anders als im
+// Plugin (ein Vollabruf, danach nur Sichtbarkeits-Umschaltung) holt die
+// Web-Variante wie das OSM-Netz oben viewport-begrenzt per Bounding Box --
+// ein Komplettabruf fuer ganz NRW waere im Browser (anders als in QGIS)
+// nicht praktikabel.
+const SEVAS_SOURCE_ID = "sevas";
+const SEVAS_LAYER_ID = "sevas-linien";
+const SEVAS_FARBE = "#ff0000";
+
+const ALKIS_SOURCE_ID = "alkis";
+const ALKIS_FILL_LAYER_ID = "alkis-flaechen";
+// Viridis-Skala, 1:1 aus ALKIS_NUTZARTEN_FARBEN in lkw_netzplanung_dialog.py.
+const ALKIS_NUTZARTEN_FARBEN = {
+  "Industrie- und Gewerbefläche": "#440154",
+  "Fläche gemischter Nutzung": "#414487",
+  "Fläche besonderer funktionaler Prägung": "#2a788e",
+  "Friedhof": "#22a884",
+  "Sport-, Freizeit- und Erholungsfläche": "#7ad151",
+  "Wohnbaufläche": "#fde725",
+};
+
 const RESULT_SOURCE_ID = "ergebnis";
 const RESULT_LAYER_ID = "ergebnis-linien";
 
@@ -90,8 +112,11 @@ const VERKEHRSART_FARBEN = { quell_ziel: "#1f78b4", binnen: "#33a02c", durchgang
 // Feste Stapelreihenfolge (unten -> oben), unabhaengig davon, in welcher
 // Reihenfolge die Layer lazy angelegt werden (siehe addLayerOrdered()).
 const LAYER_STACK_ORDER = [
+  ALKIS_FILL_LAYER_ID,
   SEGMENTIERUNG_LINE_LAYER_ID, SEGMENTIERUNG_HERVORHEBUNG_LAYER_ID,
-  OSM_NETZ_LINE_LAYER_ID, OSM_NETZ_LABEL_LAYER_ID, VERFLECHTUNGSMATRIX_LAYER_ID, RESULT_LAYER_ID,
+  OSM_NETZ_LINE_LAYER_ID, OSM_NETZ_LABEL_LAYER_ID,
+  SEVAS_LAYER_ID,
+  VERFLECHTUNGSMATRIX_LAYER_ID, RESULT_LAYER_ID,
 ];
 
 function addLayerOrdered(layerSpec) {
@@ -409,6 +434,102 @@ function updateOsmNetzDebounced() {
 
 document.getElementById("osm-netz-toggle").addEventListener("change", updateOsmNetz);
 map.on("moveend", updateOsmNetzDebounced);
+
+function ensureSevasLayer() {
+  if (map.getLayer(SEVAS_LAYER_ID)) return;
+  map.addSource(SEVAS_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  addLayerOrdered({
+    id: SEVAS_LAYER_ID,
+    type: "line",
+    source: SEVAS_SOURCE_ID,
+    layout: { visibility: "none" },
+    paint: { "line-color": SEVAS_FARBE, "line-width": 2 },
+  });
+}
+
+function ensureAlkisLayer() {
+  if (map.getLayer(ALKIS_FILL_LAYER_ID)) return;
+  map.addSource(ALKIS_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  const matchExpr = ["match", ["get", "nutzart"]];
+  for (const [nutzart, farbe] of Object.entries(ALKIS_NUTZARTEN_FARBEN)) matchExpr.push(nutzart, farbe);
+  matchExpr.push("#999999");
+  addLayerOrdered({
+    id: ALKIS_FILL_LAYER_ID,
+    type: "fill",
+    source: ALKIS_SOURCE_ID,
+    layout: { visibility: "none" },
+    paint: { "fill-color": matchExpr, "fill-opacity": 0.5, "fill-outline-color": matchExpr },
+  });
+}
+
+// Gemeinsame Update-Logik fuer beide WFS-Referenzlayer -- viewport-begrenzt
+// wie updateOsmNetz() oben, siehe Kommentar bei SEVAS_SOURCE_ID.
+function updateWfsLayer({ toggleId, hintId, layerId, sourceId, apiPath, ensureLayer, tokenRef }) {
+  const hint = document.getElementById(hintId);
+  const enabled = document.getElementById(toggleId).checked;
+
+  ensureLayer();
+
+  if (!enabled) {
+    map.setLayoutProperty(layerId, "visibility", "none");
+    hint.textContent = "";
+    return;
+  }
+  map.setLayoutProperty(layerId, "visibility", "visible");
+
+  const b = map.getBounds();
+  const params = new URLSearchParams({
+    min_lon: b.getWest(), min_lat: b.getSouth(), max_lon: b.getEast(), max_lat: b.getNorth(),
+  });
+
+  const token = ++tokenRef.wert;
+  fetch(`${apiPath}?${params}`)
+    .then((r) => {
+      if (!r.ok) return r.json().then((data) => { throw new Error(data.detail || "Unbekannter Fehler."); });
+      return r.json();
+    })
+    .then((geojson) => {
+      if (token !== tokenRef.wert) return; // veraltete Antwort, Kartenausschnitt hat sich schon geaendert
+      map.getSource(sourceId).setData(geojson);
+      const count = geojson.features.length;
+      hint.textContent = geojson.truncated
+        ? `${count} Objekte angezeigt (Ausschnitt enthaelt mehr, bitte weiter reinzoomen).`
+        : `${count} Objekte angezeigt.`;
+    })
+    .catch((err) => {
+      hint.textContent = String(err.message || err);
+    });
+}
+
+let sevasFetchToken = { wert: 0 };
+function updateSevas() {
+  updateWfsLayer({
+    toggleId: "sevas-toggle", hintId: "sevas-hint", layerId: SEVAS_LAYER_ID, sourceId: SEVAS_SOURCE_ID,
+    apiPath: "/api/sevas_wfs", ensureLayer: ensureSevasLayer, tokenRef: sevasFetchToken,
+  });
+}
+let sevasDebounceTimer = null;
+function updateSevasDebounced() {
+  clearTimeout(sevasDebounceTimer);
+  sevasDebounceTimer = setTimeout(updateSevas, 300);
+}
+document.getElementById("sevas-toggle").addEventListener("change", updateSevas);
+map.on("moveend", updateSevasDebounced);
+
+let alkisFetchToken = { wert: 0 };
+function updateAlkis() {
+  updateWfsLayer({
+    toggleId: "alkis-toggle", hintId: "alkis-hint", layerId: ALKIS_FILL_LAYER_ID, sourceId: ALKIS_SOURCE_ID,
+    apiPath: "/api/alkis_wfs", ensureLayer: ensureAlkisLayer, tokenRef: alkisFetchToken,
+  });
+}
+let alkisDebounceTimer = null;
+function updateAlkisDebounced() {
+  clearTimeout(alkisDebounceTimer);
+  alkisDebounceTimer = setTimeout(updateAlkis, 300);
+}
+document.getElementById("alkis-toggle").addEventListener("change", updateAlkis);
+map.on("moveend", updateAlkisDebounced);
 
 // Vorschau der rohen Verflechtungsmatrix als Luftlinien vor der Umlegung,
 // analog zum "Verflechtungsmatrix anzeigen"-Button im QGIS-Plugin -- eigener

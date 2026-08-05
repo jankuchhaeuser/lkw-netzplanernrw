@@ -33,7 +33,7 @@ Oben im Panel wechselst du zwischen **Hauptseite**, **Auswertung** und
 **Import & Export** — alle drei greifen auf denselben, im Browser gehaltenen
 Stand zu (Punkte, Ergebnisnetze). Ein Neuladen der Seite verwirft diesen
 Stand — nutze dafür den GeoPackage-Export unter "Import & Export"
-(Abschnitt 9).
+(Abschnitt 11).
 
 ## 4. Punkte erfassen (Hauptseite)
 
@@ -49,9 +49,28 @@ wieder entfernen.
 Haken bei "OSM-Way-IDs anzeigen" setzen und ausreichend reinzoomen (ab
 Zoomstufe 13): die sichtbaren OSM-Kanten werden mit ihrer Way-ID
 beschriftet. Ein Klick auf eine Kante übernimmt ihre ID direkt in das
-Textfeld der Netzanpassung (Abschnitt 6).
+Textfeld der Netzanpassung (Abschnitt 7).
 
-## 6. Netzanpassung (optional)
+## 6. Amtliche Referenzlayer anzeigen (optional)
+
+Zwei Haken unter "Amtliche Referenzlayer (WFS, nur NRW)", analog zu den
+gleichnamigen Checkboxen im QGIS-Plugin:
+
+- **SEVAS Lkw-Restriktionen**: amtliche Lkw-Restriktionssegmente (Land NRW),
+  rot dargestellt.
+- **ALKIS tatsächliche Nutzung**: die sechs Nutzungsarten, die auch in die
+  Berechnung von `angebaut_sensibel` eingehen (siehe Netzsegmentierung,
+  Abschnitt 9), als eingefärbte Flächen.
+
+Beide laden ausschließlich den sichtbaren Kartenausschnitt nach — anders als
+im Plugin (das den kompletten Layer einmalig lädt und danach nur die
+Sichtbarkeit umschaltet) wäre ein Komplettabruf für ganz NRW im Browser
+nicht praktikabel. Beim Herumschwenken/Zoomen wird bei aktiviertem Haken
+automatisch nachgeladen; ist der Ausschnitt zu groß, wird die Anzahl
+gedeckelt und ein entsprechender Hinweis eingeblendet. Decken nur
+Nordrhein-Westfalen ab.
+
+## 7. Netzanpassung (optional)
 
 Einzelne OSM-Kanten für den nächsten Berechnen-Lauf sperren, in der
 Geschwindigkeit begrenzen oder in der Priorität ändern: Way-IDs
@@ -59,7 +78,7 @@ Geschwindigkeit begrenzen oder in der Priorität ändern: Way-IDs
 Bedarf einen Wert eintragen, "Regel hinzufügen". Optional eine Bezeichnung
 vergeben, die in den Ergebnisnetz-Namen einfließt.
 
-## 7. Verflechtungsmatrix-Vorschau (optional)
+## 8. Verflechtungsmatrix-Vorschau (optional)
 
 Vor der eigentlichen Berechnung zeigt "Verflechtungsmatrix anzeigen" die
 abgeleiteten Relationen als gestrichelte Luftlinien auf der Karte —
@@ -68,7 +87,7 @@ Durchgangsverkehr violett). Nützlich, um vor einer (potenziell langen)
 Berechnung zu prüfen, ob die Verflechtungsmatrix plausibel aussieht. Braucht
 keinen GraphHopper-Server.
 
-## 8. Berechnen
+## 9. Berechnen
 
 Unter "Berechnung" **Nullfall** oder **Planfall** (mit Ziel-SAQ) wählen,
 gewünschte Verkehrsarten ankreuzen, "Berechnen" klicken. Ein Planfall-Lauf
@@ -89,7 +108,7 @@ schwarz hervor und öffnet ein Popup mit allen Attributen (Nutzart,
 Einwohner, Lärmpunkte, Lkw-Unfälle, Luftmessstellen). Braucht
 `osm_network.csv`.
 
-## 9. Auswertung
+## 10. Auswertung
 
 In der Ansicht "Auswertung" wählst du zunächst unter "Netzzustände für die
 Auswertung", welche Ergebnisnetze in die Auswertung einfließen sollen —
@@ -106,7 +125,7 @@ spätere Änderung der Netzzustand-Auswahl aktualisiert die Anzeige NICHT
 automatisch, dafür erneut klicken. Tabelle/Diagramm und Absolut/Relativ %
 sind unabhängig voneinander umschaltbar.
 
-## 10. Import & Export
+## 11. Import & Export
 
 - **Innergemeindliche Zentralitäten & Anbindungspunkte**: als GeoPackage
   exportieren (Layer `zentralitaeten`/`anbindungspunkte`, dasselbe Format
@@ -120,7 +139,7 @@ sind unabhängig voneinander umschaltbar.
   ausgewählten), im zuletzt in der Auswertung gewählten Modus
   (Absolut/Relativ %).
 
-## 11. Quellenangabe
+## 12. Quellenangabe
 
 Unten rechts im Fenster: ein kleiner "ⓘ"-Button, der Autor, Fördergeber und
 Zitierweise der methodischen Grundlage anzeigt.

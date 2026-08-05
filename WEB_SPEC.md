@@ -73,6 +73,9 @@ kein Neuladen.
   (Hierarchiestufe A–D bzw. Straßenklasse)
 - OSM-Netz-Anzeige (Way-IDs im sichtbaren Ausschnitt, ab Zoom 13, Klick auf
   Kante übernimmt die ID in die Netzanpassung)
+- Amtliche Referenzlayer (WFS, nur NRW): SEVAS Lkw-Restriktionen (rot) und
+  ALKIS tatsächliche Nutzung (eingefärbt nach Nutzungsart), je viewport-
+  begrenzt nachgeladen (siehe Design-Entscheidungen unten)
 - Netzanpassung (optional): OSM-Way-IDs sperren / Geschwindigkeit begrenzen /
   Priorität ändern
 - Verflechtungsmatrix-Vorschau: Luftlinien vor der Umlegung, farblich nach
@@ -101,6 +104,8 @@ Alle POST-Endpunkte erwarten/liefern JSON, außer wo vermerkt.
 |---|---|
 | `GET /api/config` | Erlaubte Werte (Hierarchiestufen, Straßenklassen, SAQ-Optionen, Netzanpassungs-Aktionen) |
 | `GET /api/osm_netz` | OSM-Kanten im Kartenausschnitt (Bounding Box als Query-Parameter), gedeckelt auf `OSM_NETWORK_MAX_FEATURES=5000` |
+| `GET /api/sevas_wfs` | SEVAS-Lkw-Restriktionssegmente im Kartenausschnitt, Proxy gegen den amtlichen WFS (sevas.nrw.de), gedeckelt auf `SEVAS_MAX_FEATURES=3000` |
+| `GET /api/alkis_wfs` | ALKIS-Nutzungsflächen (6 sensible Nutzungsarten, siehe `ALKIS_NUTZARTEN`) im Kartenausschnitt, Proxy gegen den amtlichen WFS (wfs.nrw.de), gedeckelt auf `ALKIS_MAX_FEATURES=3000` |
 | `POST /api/netzbildung` | Nullfall-/Planfall-Berechnung über die volle Verflechtungsmatrix (Subprozess, siehe oben) |
 | `POST /api/verflechtungsmatrix` | Luftlinien-Vorschau der Relationen vor der Umlegung (Direktimport, kein GraphHopper nötig) |
 | `POST /api/segmentierung` | Zerlegt die übergebenen Ergebnisnetz-Features in einzelne OSM-Kanten mit VFS-/Verkehrsart-/Umfeldnutzungs-Attributen |
@@ -154,3 +159,24 @@ Ergebnisnetz-Response von `/api/netzbildung`).
   `osm_id`+`netzzustand`-Kombination beschränkt (nicht nur `osm_id`, da
   dieselbe Kante in mehreren Netzzuständen auftauchen kann). Farbe: Schwarz
   (`#000000`).
+- **SEVAS/ALKIS-WFS: viewport-begrenzt statt Komplettabruf**: Anders als im
+  QGIS-Plugin (lädt den kompletten Layer einmalig per QGIS-eigenem
+  WFS-Provider, danach nur Sichtbarkeits-Umschaltung, siehe SPEC.md 7.2/7.3)
+  holt `/api/sevas_wfs`/`/api/alkis_wfs` bei jeder Kartenbewegung nur den
+  sichtbaren Ausschnitt nach (analog zu `/api/osm_netz`) — ein Komplettabruf
+  für ganz NRW (33.755 SEVAS-Segmente laut SPEC.md, ALKIS-Flächen noch
+  deutlich mehr) wäre im Browser nicht praktikabel. Der Browser selbst kann
+  die Dienste mangels CORS-Freigabe nicht direkt anfragen, daher zwei
+  serverseitige Proxy-Endpunkte.
+- **WFS-Achsreihenfolge-Falle**: beide Dienste verlangen für `EPSG:4326` im
+  `BBOX`-Parameter zwingend `lat,lon`-Reihenfolge, nicht das GIS-übliche
+  `lon,lat` — empirisch ermittelt (nicht aus einer Doku), da eine falsche
+  Reihenfolge kommentarlos mit `numberReturned="0"` statt einem Fehler
+  beantwortet wird (`_wfs_getfeature()` in `main.py`, Parameter
+  `achsreihenfolge`). Leicht zu verwechseln mit "Dienst hat für dieses
+  Gebiet keine Daten".
+- **ALKIS-Flächenbezeichnung (`bez`, skalenabhängig ab 1:300 im Plugin)
+  bewusst nicht portiert**: eine Print-Maßstabszahl lässt sich nicht
+  verlustfrei auf einen Web-Mercator-Zoomlevel übertragen (abhängig von
+  Breitengrad/DPI-Annahme); die Web-Variante zeigt nur die eingefärbten
+  Flächen ohne Beschriftung.
