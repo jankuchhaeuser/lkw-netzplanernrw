@@ -4,7 +4,7 @@
     {
       "name": "lkw-netzplaner-web",
       "runtimeExecutable": "C:\\Users\\kuchhaeuser\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
-      "runtimeArgs": ["-c", "import os, sys; os.environ['LKW_OSM_NETWORK_CSV'] = r'C:\\Users\\kuchhaeuser\\Documents\\Code\\LkwNetzplanerNRW\\osm_network.csv'; sys.path.insert(0, 'web/backend'); import uvicorn; uvicorn.run('main:app', host='127.0.0.1', port=8000)"],
+      "runtimeArgs": ["-m", "uvicorn", "main:app", "--app-dir", "web/backend", "--port", "8000"],
       "port": 8000
     }
   ]

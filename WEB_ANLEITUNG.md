@@ -21,7 +21,7 @@ Verbindungen ab.
    `angebaut_sensibel`. Ohne das schlägt jede Planfall-Berechnung fehl.
 2. **Backend gestartet**: `uvicorn main:app --reload --app-dir web/backend`,
    danach `http://localhost:8000` im Browser öffnen.
-3. Optional: eine `osm_network.csv` neben dem Projektordner (Pfad per
+3. Optional: eine `osm_network.csv` direkt im Projektordner (Pfad per
    `LKW_OSM_NETWORK_CSV` änderbar) für OSM-Way-ID-Anzeige, Segmentierung und
    die netzbezogene Auswertung. Ohne sie funktionieren Netzbildung,
    Verflechtungsmatrix-Vorschau und die verbindungsbezogene Auswertung

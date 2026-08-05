@@ -30,9 +30,10 @@ und in derselben Änderung aktuell halten.
 - Optional: eine `osm_network.csv` (Postgres-Export mit `osm_id`,
   `geom_25832`, Umfeldnutzungs-Attributen) für die OSM-Way-ID-Anzeige, die
   Netzsegmentierung und die netzbezogene Auswertung. Pfad per
-  `LKW_OSM_NETWORK_CSV` konfigurierbar (Default: `osm_network.csv` neben
-  diesem Repo-Root). Ohne diese Datei laufen Netzbildung, Verflechtungs-
-  matrix-Vorschau und die verbindungsbezogene Auswertung trotzdem.
+  `LKW_OSM_NETWORK_CSV` konfigurierbar (Default: `osm_network.csv` direkt in
+  diesem Repo-Root, per `.gitignore` von Commits ausgeschlossen). Ohne diese
+  Datei laufen Netzbildung, Verflechtungsmatrix-Vorschau und die
+  verbindungsbezogene Auswertung trotzdem.
 
 ## Starten (Entwicklung)
 

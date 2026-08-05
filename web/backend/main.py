@@ -54,10 +54,14 @@ GH_URL = os.environ.get("LKW_GH_URL", "http://localhost:8988")
 # Quelle, die die Auswertungsseite im Plugin als "Netzattribute-CSV" nutzt
 # (siehe auswertung_dialog.py). Nur zum Anzeigen der OSM-Way-IDs im
 # sichtbaren Kartenausschnitt -- zu gross (600k+ Zeilen), um komplett an den
-# Browser geschickt zu werden.
+# Browser geschickt zu werden. Default liegt im Repo-Root selbst (drei statt
+# vier Verzeichnisse ueber main.py) -- bewusst so seit die Datei dorthin
+# verschoben wurde, damit der Pfad nicht mehr von der Position dieses Repos
+# relativ zu einem anderen Projekt abhaengt (siehe WEB_SPEC.md). In
+# .gitignore ausgeschlossen, landet also nicht im Repo.
 OSM_NETWORK_CSV = Path(os.environ.get(
     "LKW_OSM_NETWORK_CSV",
-    str(Path(__file__).resolve().parent.parent.parent.parent / "osm_network.csv"),
+    str(Path(__file__).resolve().parent.parent.parent / "osm_network.csv"),
 ))
 OSM_NETWORK_MAX_FEATURES = 5000
 # Zusaetzlich zu osm_id/geom_25832/len_m: dieselben Umfeldnutzungs-Spalten,
