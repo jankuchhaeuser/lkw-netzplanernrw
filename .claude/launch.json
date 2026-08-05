@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "lkw-netzplaner-web",
+      "runtimeExecutable": "C:\\Users\\kuchhaeuser\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "runtimeArgs": ["-m", "uvicorn", "main:app", "--app-dir", "web/backend", "--port", "8000"],
+      "port": 8000
+    }
+  ]
+}

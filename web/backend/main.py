@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-FastAPI-Backend der Website-Variante des Lkw-NetzplanerNRW (siehe
-WEB_SPEC.md: Netzbildung fuer eine kleine Verflechtungsmatrix).
+FastAPI-Backend der Website-Variante des Lkw-NetzplanerNRW -- siehe
+WEB_SPEC.md fuer Architektur/API-Referenz, WEB_ANLEITUNG.md fuer den
+Nutzer-Workflow.
 
 Ruft core/netzbildung_batch.py per Subprozess auf (dasselbe Skript wie das
 QGIS-Plugin), mit denselben Requirements wie core/ installiert -- die
@@ -19,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -423,7 +425,8 @@ def export_punkte(req: PunkteExportRequest):
         raise HTTPException(400, "Keine Innergemeindlichen Zentralitäten oder Anbindungspunkte zum Exportieren.")
 
     tmpdir = tempfile.mkdtemp(prefix="lkw_punkte_export_")
-    path = Path(tmpdir) / "lkw_punkte.gpkg"
+    dateiname = f"eingabedaten_{datetime.now():%d_%H-%M}.gpkg"
+    path = Path(tmpdir) / dateiname
 
     if req.zentralitaeten:
         gdf = gpd.GeoDataFrame(
@@ -444,7 +447,7 @@ def export_punkte(req: PunkteExportRequest):
     return FileResponse(
         path,
         media_type="application/geopackage+sqlite3",
-        filename="lkw_punkte.gpkg",
+        filename=dateiname,
         background=BackgroundTask(shutil.rmtree, tmpdir, ignore_errors=True),
     )
 

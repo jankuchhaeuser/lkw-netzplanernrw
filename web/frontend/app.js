@@ -319,7 +319,11 @@ function ensureOsmNetzLayer() {
     type: "line",
     source: OSM_NETZ_SOURCE_ID,
     layout: { visibility: "none" },
-    paint: { "line-color": "#888888", "line-width": 1.2 },
+    // 1.6 statt vorher 1.2 -- leichter zu treffen beim Klick auf eine Kante,
+    // aber weiterhin duenner als fast alle VFS-Kategorien der Ergebnisnetze
+    // (VFS_LINE_WIDTH_PX oben), damit OSM-Netz und Ergebnisnetze auf den
+    // ersten Blick unterscheidbar bleiben.
+    paint: { "line-color": "#888888", "line-width": 1.6 },
   });
   map.addLayer({
     id: OSM_NETZ_LABEL_LAYER_ID,
@@ -703,7 +707,7 @@ document.getElementById("punkte-gpkg-export-btn").addEventListener("click", () =
   })
     .then((r) => {
       if (!r.ok) return r.json().then((data) => { throw new Error(data.detail || "Unbekannter Fehler."); });
-      return downloadBlobResponse(r, "lkw_punkte.gpkg");
+      return downloadBlobResponse(r, "eingabedaten.gpkg");
     })
     .then(() => { hint.textContent = ""; })
     .catch((err) => { hint.textContent = String(err.message || err); });
