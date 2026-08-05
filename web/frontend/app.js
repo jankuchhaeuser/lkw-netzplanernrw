@@ -235,6 +235,7 @@ function renderNetzanpassungList() {
     btn.onclick = () => {
       state.netzanpassungRegeln.splice(i, 1);
       renderNetzanpassungList();
+      aktualisiereOsmNetzSperrFarbe();
     };
     li.appendChild(btn);
     list.appendChild(li);
@@ -276,6 +277,7 @@ document.getElementById("netzanpassung-add-btn").addEventListener("click", () =>
     wert: wertErforderlich ? parseFloat(wertRaw) : null,
   });
   renderNetzanpassungList();
+  aktualisiereOsmNetzSperrFarbe();
   document.getElementById("netzanpassung-osm-ids").value = "";
   document.getElementById("netzanpassung-wert").value = "";
   setStatus("", "");
@@ -337,6 +339,30 @@ function addOsmIdToNetzanpassungField(osmId) {
 
 let osmNetzFetchToken = 0;
 
+// Kraeftiges, aber von SEVAS_FARBE (#ff0000) bewusst verschiedenes Rot --
+// jenes ist im ganzen Tool ausschliesslich fuer amtliche SEVAS-Restriktionen
+// reserviert (siehe WEB_SPEC.md), eine per Netzanpassung gesperrte Kante ist
+// eine andere Art von "gesperrt" und soll damit nicht verwechselbar sein.
+const OSM_NETZ_GESPERRT_FARBE = "#b71c1c";
+
+// Alle OSM-Way-IDs, die aktuell per Netzanpassung-Regel "sperren" gesperrt
+// sind -- ergibt einen MapLibre-Ausdruck statt einer festen Farbe, damit die
+// Linien direkt (ohne Refetch) rot werden/bleiben, solange die Regel besteht.
+function osmNetzLinienFarbeAusdruck() {
+  const gesperrt = new Set();
+  state.netzanpassungRegeln.forEach((regel) => {
+    if (regel.aktion === "sperren") regel.osm_ids.forEach((id) => gesperrt.add(id));
+  });
+  if (gesperrt.size === 0) return "#888888";
+  return ["case", ["in", ["get", "osm_id"], ["literal", [...gesperrt]]], OSM_NETZ_GESPERRT_FARBE, "#888888"];
+}
+
+function aktualisiereOsmNetzSperrFarbe() {
+  if (map.getLayer(OSM_NETZ_LINE_LAYER_ID)) {
+    map.setPaintProperty(OSM_NETZ_LINE_LAYER_ID, "line-color", osmNetzLinienFarbeAusdruck());
+  }
+}
+
 function ensureOsmNetzLayer() {
   if (map.getLayer(OSM_NETZ_LINE_LAYER_ID)) return;
 
@@ -355,7 +381,7 @@ function ensureOsmNetzLayer() {
     // aber weiterhin duenner als fast alle VFS-Kategorien der Ergebnisnetze
     // (VFS_LINE_WIDTH_PX oben), damit OSM-Netz und Ergebnisnetze auf den
     // ersten Blick unterscheidbar bleiben.
-    paint: { "line-color": "#888888", "line-width": 1.6 },
+    paint: { "line-color": osmNetzLinienFarbeAusdruck(), "line-width": 1.6 },
   });
   map.addLayer({
     id: OSM_NETZ_LABEL_LAYER_ID,

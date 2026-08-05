@@ -83,7 +83,10 @@ Einzelne OSM-Kanten für den nächsten Berechnen-Lauf sperren, in der
 Geschwindigkeit begrenzen oder in der Priorität ändern: Way-IDs
 (kommagetrennt oder per Klick aus dem OSM-Netz, siehe oben), Aktion und bei
 Bedarf einen Wert eintragen, "Regel hinzufügen". Optional eine Bezeichnung
-vergeben, die in den Ergebnisnetz-Namen einfließt.
+vergeben, die in den Ergebnisnetz-Namen einfließt. Per "Sperren" gesperrte
+Kanten werden im OSM-Netz (sofern eingeblendet) rot markiert, solange die
+Regel besteht — verschwindet wieder, sobald die Regel über "×" entfernt
+wird.
 
 ## 8. Verflechtungsmatrix-Vorschau (optional)
 

@@ -196,3 +196,12 @@ Ergebnisnetz-Response von `/api/netzbildung`).
   Anwendungsfall. Bleiben am Ende gar keine Relationen übrig (z. B. nur 1
   Zentralität und 0 Anbindungspunkte), meldet `netzbildung_batch.py` das
   weiterhin als klaren Fehler statt eines leeren Ergebnisses.
+- **Gesperrte Netzanpassung-Kanten im OSM-Netz rot markiert**: die
+  `line-color` von `osm-netz-linien` ist ein Ausdruck statt einer festen
+  Farbe (`osmNetzLinienFarbeAusdruck()` in `app.js`), der alle OSM-Way-IDs
+  aus Netzanpassung-Regeln mit Aktion `sperren` rot einfärbt
+  (`OSM_NETZ_GESPERRT_FARBE = "#b71c1c"`); reagiert live beim
+  Hinzufügen/Entfernen einer Regel, ohne die Kanten neu vom Server zu laden.
+  Bewusst ein anderes Rot als `SEVAS_FARBE` (`#ff0000`, exklusiv für
+  amtliche SEVAS-Restriktionen reserviert), damit beide Bedeutungen von
+  "gesperrt/rot" im Kartenbild unterscheidbar bleiben.
