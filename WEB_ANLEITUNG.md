@@ -64,7 +64,10 @@ gleichnamigen Checkboxen im QGIS-Plugin:
   Abschnitt 9), als eingefärbte Flächen. Eine aufklappbare Legende dazu
   erscheint unten links auf der Karte, sobald der Haken aktiv ist — jede
   Nutzungsart lässt sich dort einzeln über ihre Checkbox ein-/ausblenden.
-  Quellenverweis ("Geobasis-DE/BKG 2026") am unteren Rand der Legende.
+  Quellenverweis ("Geobasis-DE/BKG 2026") am unteren Rand der Legende. Beim
+  sehr nahen Heranzoomen wird zusätzlich die Flächenbezeichnung (Feld `bez`,
+  z. B. "Handel und Dienstleistung"; ohne Bezeichnung ersatzweise die
+  Nutzungsart) je Fläche eingeblendet.
 
 Beide laden ausschließlich den sichtbaren Kartenausschnitt nach — anders als
 im Plugin (das den kompletten Layer einmalig lädt und danach nur die

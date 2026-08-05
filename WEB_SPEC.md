@@ -176,8 +176,13 @@ Ergebnisnetz-Response von `/api/netzbildung`).
   beantwortet wird (`_wfs_getfeature()` in `main.py`, Parameter
   `achsreihenfolge`). Leicht zu verwechseln mit "Dienst hat für dieses
   Gebiet keine Daten".
-- **ALKIS-Flächenbezeichnung (`bez`, skalenabhängig ab 1:300 im Plugin)
-  bewusst nicht portiert**: eine Print-Maßstabszahl lässt sich nicht
-  verlustfrei auf einen Web-Mercator-Zoomlevel übertragen (abhängig von
-  Breitengrad/DPI-Annahme); die Web-Variante zeigt nur die eingefärbten
-  Flächen ohne Beschriftung.
+- **ALKIS-Flächenbezeichnung (`bez`)**: analog zum Plugin (dort
+  skalenabhängig ab 1:300, `ALKIS_BEZEICHNUNG_MAX_MASSSTAB` in
+  `lkw_netzplanung_dialog.py`) als eigener Symbol-Layer
+  (`alkis-beschriftung`) mit Fallback auf `nutzart`, falls `bez` leer ist
+  (bei manchen Nutzungsarten, z. B. Wohnbaufläche, ist `bez` in ALKIS
+  regelmäßig leer). Der Zoomlevel (`ALKIS_BEZ_MIN_ZOOM = 18` in `app.js`)
+  ist aber nur eine Näherung an die Plugin-Schwelle 1:300, kein exakt
+  umgerechneter Wert — eine Print-Maßstabszahl lässt sich nicht verlustfrei
+  auf einen Web-Mercator-Zoomlevel übertragen (abhängig von
+  Breitengrad/DPI-Annahme).

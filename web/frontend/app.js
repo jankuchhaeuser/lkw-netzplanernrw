@@ -86,6 +86,13 @@ const SEVAS_FARBE = "#ff0000";
 
 const ALKIS_SOURCE_ID = "alkis";
 const ALKIS_FILL_LAYER_ID = "alkis-flaechen";
+const ALKIS_LABEL_LAYER_ID = "alkis-beschriftung";
+// Im Plugin skalenabhaengig (ab 1:300, siehe ALKIS_BEZEICHNUNG_MAX_MASSSTAB
+// in lkw_netzplanung_dialog.py) -- eine Print-Massstabszahl laesst sich
+// nicht verlustfrei auf einen Web-Mercator-Zoomlevel uebertragen (abhaengig
+// von Breitengrad/DPI-Annahme), daher hier ein fester, sehr hoher Zoomlevel
+// als Naeherung statt eines exakt umgerechneten Werts.
+const ALKIS_BEZ_MIN_ZOOM = 18;
 // Viridis-Skala, 1:1 aus ALKIS_NUTZARTEN_FARBEN in lkw_netzplanung_dialog.py.
 const ALKIS_NUTZARTEN_FARBEN = {
   "Industrie- und Gewerbefläche": "#440154",
@@ -112,7 +119,7 @@ const VERKEHRSART_FARBEN = { quell_ziel: "#1f78b4", binnen: "#33a02c", durchgang
 // Feste Stapelreihenfolge (unten -> oben), unabhaengig davon, in welcher
 // Reihenfolge die Layer lazy angelegt werden (siehe addLayerOrdered()).
 const LAYER_STACK_ORDER = [
-  ALKIS_FILL_LAYER_ID,
+  ALKIS_FILL_LAYER_ID, ALKIS_LABEL_LAYER_ID,
   SEGMENTIERUNG_LINE_LAYER_ID, SEGMENTIERUNG_HERVORHEBUNG_LAYER_ID,
   OSM_NETZ_LINE_LAYER_ID, OSM_NETZ_LABEL_LAYER_ID,
   SEVAS_LAYER_ID,
@@ -472,7 +479,9 @@ const alkisAktiveNutzarten = new Set(Object.keys(ALKIS_NUTZARTEN_FARBEN));
 
 function applyAlkisFilter() {
   if (!map.getLayer(ALKIS_FILL_LAYER_ID)) return;
-  map.setFilter(ALKIS_FILL_LAYER_ID, ["in", ["get", "nutzart"], ["literal", [...alkisAktiveNutzarten]]]);
+  const filter = ["in", ["get", "nutzart"], ["literal", [...alkisAktiveNutzarten]]];
+  map.setFilter(ALKIS_FILL_LAYER_ID, filter);
+  map.setFilter(ALKIS_LABEL_LAYER_ID, filter);
 }
 
 function ensureAlkisLayer() {
@@ -488,23 +497,40 @@ function ensureAlkisLayer() {
     layout: { visibility: "none" },
     paint: { "fill-color": matchExpr, "fill-opacity": 0.5, "fill-outline-color": matchExpr },
   });
+  addLayerOrdered({
+    id: ALKIS_LABEL_LAYER_ID,
+    type: "symbol",
+    source: ALKIS_SOURCE_ID,
+    minzoom: ALKIS_BEZ_MIN_ZOOM,
+    layout: {
+      visibility: "none",
+      // 1:1 aus dem Label-Ausdruck in lkw_netzplanung_dialog.py: "bez",
+      // falls gesetzt, sonst Fallback auf "nutzart" -- bei manchen
+      // Nutzungsarten (z. B. Wohnbauflaeche) ist "bez" in ALKIS
+      // regelmaessig leer, ohne Fallback bliebe die Flaeche unbeschriftet.
+      "text-field": ["case", ["==", ["get", "bez"], ""], ["get", "nutzart"], ["coalesce", ["get", "bez"], ["get", "nutzart"]]],
+      "text-size": 11,
+      "text-font": ["Noto Sans Regular"],
+    },
+    paint: { "text-color": "#222222", "text-halo-color": "#ffffff", "text-halo-width": 1.2 },
+  });
   applyAlkisFilter();
 }
 
 // Gemeinsame Update-Logik fuer beide WFS-Referenzlayer -- viewport-begrenzt
 // wie updateOsmNetz() oben, siehe Kommentar bei SEVAS_SOURCE_ID.
-function updateWfsLayer({ toggleId, hintId, layerId, sourceId, apiPath, ensureLayer, tokenRef }) {
+function updateWfsLayer({ toggleId, hintId, layerIds, sourceId, apiPath, ensureLayer, tokenRef }) {
   const hint = document.getElementById(hintId);
   const enabled = document.getElementById(toggleId).checked;
 
   ensureLayer();
 
   if (!enabled) {
-    map.setLayoutProperty(layerId, "visibility", "none");
+    layerIds.forEach((id) => map.setLayoutProperty(id, "visibility", "none"));
     hint.textContent = "";
     return;
   }
-  map.setLayoutProperty(layerId, "visibility", "visible");
+  layerIds.forEach((id) => map.setLayoutProperty(id, "visibility", "visible"));
 
   const b = map.getBounds();
   const params = new URLSearchParams({
@@ -533,7 +559,7 @@ function updateWfsLayer({ toggleId, hintId, layerId, sourceId, apiPath, ensureLa
 let sevasFetchToken = { wert: 0 };
 function updateSevas() {
   updateWfsLayer({
-    toggleId: "sevas-toggle", hintId: "sevas-hint", layerId: SEVAS_LAYER_ID, sourceId: SEVAS_SOURCE_ID,
+    toggleId: "sevas-toggle", hintId: "sevas-hint", layerIds: [SEVAS_LAYER_ID], sourceId: SEVAS_SOURCE_ID,
     apiPath: "/api/sevas_wfs", ensureLayer: ensureSevasLayer, tokenRef: sevasFetchToken,
   });
 }
@@ -568,7 +594,7 @@ let alkisFetchToken = { wert: 0 };
 function updateAlkis() {
   document.getElementById("alkis-legende").style.display = document.getElementById("alkis-toggle").checked ? "block" : "none";
   updateWfsLayer({
-    toggleId: "alkis-toggle", hintId: "alkis-hint", layerId: ALKIS_FILL_LAYER_ID, sourceId: ALKIS_SOURCE_ID,
+    toggleId: "alkis-toggle", hintId: "alkis-hint", layerIds: [ALKIS_FILL_LAYER_ID, ALKIS_LABEL_LAYER_ID], sourceId: ALKIS_SOURCE_ID,
     apiPath: "/api/alkis_wfs", ensureLayer: ensureAlkisLayer, tokenRef: alkisFetchToken,
   });
 }
