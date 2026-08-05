@@ -1647,21 +1647,62 @@ document.getElementById("berechnen-btn").addEventListener("click", async () => {
     netzanpassung_label: document.getElementById("netzanpassung-label").value.trim() || null,
   };
 
+  const fortschrittEl = document.getElementById("berechnen-fortschritt");
+  const balkenEl = document.getElementById("berechnen-fortschritt-balken");
   setStatus("Berechne...", "");
   document.getElementById("berechnen-btn").disabled = true;
+  fortschrittEl.style.display = "";
+  balkenEl.style.width = "0%";
   try {
     const resp = await fetch("/api/netzbildung", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    const data = await resp.json();
+
     if (!resp.ok) {
+      const data = await resp.json();
       const detail = Array.isArray(data.detail)
         ? data.detail.map((d) => d.msg || JSON.stringify(d)).join("; ")
         : data.detail;
       throw new Error(detail || "Unbekannter Fehler.");
     }
+
+    // Antwort ist ein NDJSON-Stream (siehe WEB_SPEC.md): eine Zeile pro
+    // {"type":"progress",...} waehrend der Berechnung, zum Schluss genau
+    // eine {"type":"result", geojson:{...}} bzw. bei einem Subprozess-
+    // Fehler {"type":"error", detail:"..."} -- ein HTTP-502 wie frueher ist
+    // ab Streamingbeginn nicht mehr moeglich, da der Statuscode 200 schon
+    // committet ist.
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let geojson = null;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newlineIdx;
+      while ((newlineIdx = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, newlineIdx);
+        buffer = buffer.slice(newlineIdx + 1);
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event.type === "progress") {
+          const prozent = Math.round((event.current / event.total) * 100);
+          balkenEl.style.width = `${prozent}%`;
+          setStatus(`Berechne... (${event.current}/${event.total})`, "");
+        } else if (event.type === "error") {
+          throw new Error(event.detail || "Unbekannter Fehler.");
+        } else if (event.type === "result") {
+          geojson = event.geojson;
+        }
+      }
+    }
+    if (!geojson) {
+      throw new Error("Keine Ergebnisdaten empfangen.");
+    }
+
     // Planfall liefert je Relation ZWEI Zeilen in einer Antwort (Nullfall +
     // Planfall, siehe netzbildung_batch.py::all_rows) -- nach dem eigenen
     // vorgabe_saq_iterationsschritt-Feld je Feature aufteilen und als
@@ -1669,7 +1710,7 @@ document.getElementById("berechnen-btn").addEventListener("click", async () => {
     // der Planfall-Faerbung mit und die beiden Netzzustaende sind auf der
     // Karte nicht mehr auseinanderzuhalten).
     const gruppen = new Map();
-    for (const feature of data.features) {
+    for (const feature of geojson.features) {
       const key = feature.properties.vorgabe_saq_iterationsschritt;
       if (!gruppen.has(key)) gruppen.set(key, []);
       gruppen.get(key).push(feature);
@@ -1681,11 +1722,12 @@ document.getElementById("berechnen-btn").addEventListener("click", async () => {
         netzzustandKey,
       );
     }
-    setStatus(`Fertig: ${data.features.length} Ergebniszeile(n).`, "ok");
+    setStatus(`Fertig: ${geojson.features.length} Ergebniszeile(n).`, "ok");
   } catch (err) {
     setStatus(String(err.message || err), "error");
   } finally {
     document.getElementById("berechnen-btn").disabled = false;
+    fortschrittEl.style.display = "none";
   }
 });
 

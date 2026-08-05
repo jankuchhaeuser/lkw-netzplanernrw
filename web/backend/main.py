@@ -33,7 +33,7 @@ import shapely
 from shapely.geometry import box, mapping, Point, shape as shapely_shape
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 from starlette.background import BackgroundTask
@@ -901,6 +901,13 @@ def auswertung_netzbezogen(req: SegmentierungRequest):
     return {"headers": headers, "rows": rows, "headers_relativ": headers_relativ, "rows_relativ": rows_relativ}
 
 
+# Fortschritts-Parsing fuer den NDJSON-Stream unten -- passend zu den
+# bereits vorhandenen, sofort geflushten print()-Zeilen in
+# netzbildung_batch.py (nicht dort veraendert, nur hier ausgewertet).
+_NETZBILDUNG_TOTAL_RE = re.compile(r"^\[INFO\] (\d+) Relation\(en\) abgeleitet\.$")
+_NETZBILDUNG_PROGRESS_RE = re.compile(r"^\[INFO\] Relation (\d+):")
+
+
 @app.post("/api/netzbildung")
 def netzbildung(req: NetzbildungRequest):
     if not req.zentralitaeten:
@@ -916,57 +923,91 @@ def netzbildung(req: NetzbildungRequest):
     if not (req.include_quell_ziel or req.include_binnen or req.include_durchgang):
         raise HTTPException(400, "Mindestens eine Verkehrsart muss aktiv sein.")
 
-    with tempfile.TemporaryDirectory(prefix="lkw_netzbildung_") as tmpdir_raw:
-        tmpdir = Path(tmpdir_raw)
-        zentralitaeten_path = tmpdir / "zentralitaeten.geojson"
-        anbindungspunkte_path = tmpdir / "anbindungspunkte.geojson"
-        output_path = tmpdir / "ergebnis.geojson"
+    def _stream():
+        # Das komplette Temp-Verzeichnis (inkl. Ergebnisdatei-Lesen) muss
+        # INNERHALB dieses Generators liegen: StreamingResponse iteriert ihn
+        # erst, nachdem die Route-Funktion selbst schon zurueckgekehrt ist
+        # (Starlette iterate_in_threadpool) -- ein "with" nur um den
+        # eifrigen Teil wuerde das Verzeichnis loeschen, bevor die spaeteren
+        # yields die Ausgabedatei ueberhaupt lesen.
+        with tempfile.TemporaryDirectory(prefix="lkw_netzbildung_") as tmpdir_raw:
+            tmpdir = Path(tmpdir_raw)
+            zentralitaeten_path = tmpdir / "zentralitaeten.geojson"
+            anbindungspunkte_path = tmpdir / "anbindungspunkte.geojson"
+            output_path = tmpdir / "ergebnis.geojson"
 
-        _write_points_geojson(zentralitaeten_path, req.zentralitaeten, "hierarchiestufe")
-        _write_points_geojson(anbindungspunkte_path, req.anbindungspunkte, "strassenklasse")
+            _write_points_geojson(zentralitaeten_path, req.zentralitaeten, "hierarchiestufe")
+            _write_points_geojson(anbindungspunkte_path, req.anbindungspunkte, "strassenklasse")
 
-        netzanpassung_regeln_path = None
-        if req.netzanpassung_regeln:
-            netzanpassung_regeln_path = tmpdir / "netzanpassung_regeln.json"
-            with open(netzanpassung_regeln_path, "w", encoding="utf-8") as f:
-                json.dump([r.model_dump() for r in req.netzanpassung_regeln], f)
+            netzanpassung_regeln_path = None
+            if req.netzanpassung_regeln:
+                netzanpassung_regeln_path = tmpdir / "netzanpassung_regeln.json"
+                with open(netzanpassung_regeln_path, "w", encoding="utf-8") as f:
+                    json.dump([r.model_dump() for r in req.netzanpassung_regeln], f)
 
-        cmd = [
-            sys.executable, str(NETZBILDUNG_SCRIPT),
-            "--zentralitaeten", str(zentralitaeten_path), "--zentralitaeten_layer", "zentralitaeten",
-            "--anbindungspunkte", str(anbindungspunkte_path), "--anbindungspunkte_layer", "anbindungspunkte",
-            "--include_quell_ziel" if req.include_quell_ziel else "--no-include_quell_ziel",
-            "--include_binnen" if req.include_binnen else "--no-include_binnen",
-            "--include_durchgang" if req.include_durchgang else "--no-include_durchgang",
-            "--gh_url", GH_URL,
-            "--mode", req.mode,
-            "--output", str(output_path), "--output_format", "geojson",
-        ]
-        if req.vorgabe_saq:
-            cmd += ["--vorgabe_saq", req.vorgabe_saq]
-        if netzanpassung_regeln_path is not None:
-            cmd += ["--netzanpassung_regeln", str(netzanpassung_regeln_path)]
-            if req.netzanpassung_label:
-                cmd += ["--netzanpassung_label", req.netzanpassung_label]
+            cmd = [
+                sys.executable, str(NETZBILDUNG_SCRIPT),
+                "--zentralitaeten", str(zentralitaeten_path), "--zentralitaeten_layer", "zentralitaeten",
+                "--anbindungspunkte", str(anbindungspunkte_path), "--anbindungspunkte_layer", "anbindungspunkte",
+                "--include_quell_ziel" if req.include_quell_ziel else "--no-include_quell_ziel",
+                "--include_binnen" if req.include_binnen else "--no-include_binnen",
+                "--include_durchgang" if req.include_durchgang else "--no-include_durchgang",
+                "--gh_url", GH_URL,
+                "--mode", req.mode,
+                "--output", str(output_path), "--output_format", "geojson",
+            ]
+            if req.vorgabe_saq:
+                cmd += ["--vorgabe_saq", req.vorgabe_saq]
+            if netzanpassung_regeln_path is not None:
+                cmd += ["--netzanpassung_regeln", str(netzanpassung_regeln_path)]
+                if req.netzanpassung_label:
+                    cmd += ["--netzanpassung_label", req.netzanpassung_label]
 
-        # Bekannter Gotcha (siehe WEB_SPEC.md/CLAUDE.md): falls dieser Prozess
-        # selbst aus einer QGIS/OSGeo4W-Shell heraus gestartet wird, wuerden
-        # vererbte PYTHONHOME/PYTHONPATH die site-Initialisierung des
-        # Subprozesses zum Absturz bringen.
-        env = os.environ.copy()
-        env.pop("PYTHONHOME", None)
-        env.pop("PYTHONPATH", None)
+            # Bekannter Gotcha (siehe WEB_SPEC.md/CLAUDE.md): falls dieser Prozess
+            # selbst aus einer QGIS/OSGeo4W-Shell heraus gestartet wird, wuerden
+            # vererbte PYTHONHOME/PYTHONPATH die site-Initialisierung des
+            # Subprozesses zum Absturz bringen.
+            env = os.environ.copy()
+            env.pop("PYTHONHOME", None)
+            env.pop("PYTHONPATH", None)
 
-        result = subprocess.run(cmd, capture_output=True, text=True, env=env)
+            output_lines = []
+            total = None
+            proc = subprocess.Popen(
+                cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, bufsize=1, env=env,
+            )
+            try:
+                for line in proc.stdout:
+                    line = line.rstrip("\n")
+                    output_lines.append(line)
+                    m_total = _NETZBILDUNG_TOTAL_RE.match(line)
+                    if m_total:
+                        total = int(m_total.group(1))
+                        continue
+                    m_progress = _NETZBILDUNG_PROGRESS_RE.match(line)
+                    if m_progress and total is not None:
+                        current = int(m_progress.group(1))
+                        yield json.dumps({"type": "progress", "current": current, "total": total}) + "\n"
+                proc.wait()
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
 
-        if result.returncode != 0 or not output_path.exists():
-            detail = result.stderr.strip() or result.stdout.strip() or "netzbildung_batch.py fehlgeschlagen."
-            raise HTTPException(502, detail)
+            if proc.returncode != 0 or not output_path.exists():
+                detail = "\n".join(output_lines).strip() or "netzbildung_batch.py fehlgeschlagen."
+                yield json.dumps({"type": "error", "detail": detail}) + "\n"
+                return
 
-        with open(output_path, "r", encoding="utf-8") as f:
-            geojson = json.load(f)
+            with open(output_path, "r", encoding="utf-8") as f:
+                geojson = json.load(f)
+            yield json.dumps({"type": "result", "geojson": geojson}) + "\n"
 
-    return JSONResponse(geojson)
+    return StreamingResponse(_stream(), media_type="application/x-ndjson")
 
 
 class VerflechtungsmatrixRequest(BaseModel):

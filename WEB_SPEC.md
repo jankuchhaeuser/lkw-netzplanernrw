@@ -112,7 +112,7 @@ Alle POST-Endpunkte erwarten/liefern JSON, außer wo vermerkt.
 | `GET /api/sevas_wfs` | SEVAS-Lkw-Restriktionssegmente im Kartenausschnitt, Proxy gegen den amtlichen WFS (sevas.nrw.de), gedeckelt auf `SEVAS_MAX_FEATURES=3000` |
 | `GET /api/alkis_wfs` | ALKIS-Nutzungsflächen (6 sensible Nutzungsarten, siehe `ALKIS_NUTZARTEN`) im Kartenausschnitt, Proxy gegen den amtlichen WFS (wfs.nrw.de), gedeckelt auf `ALKIS_MAX_FEATURES=3000` |
 | `GET /api/vg250_gem_wfs` | Gemeindegrenzen (VG250, bundesweit) im Kartenausschnitt, Proxy gegen den WFS des BKG (geodatenzentrum.de), gedeckelt auf `VG250_GEM_MAX_FEATURES=2000` |
-| `POST /api/netzbildung` | Nullfall-/Planfall-Berechnung über die volle Verflechtungsmatrix (Subprozess, siehe oben) |
+| `POST /api/netzbildung` | Nullfall-/Planfall-Berechnung über die volle Verflechtungsmatrix (Subprozess, siehe oben). Antwort ist ein NDJSON-Stream (`application/x-ndjson`, eine Zeile pro Event) statt eines einzelnen JSON-Objekts: `{"type":"progress","current":..,"total":..}` während der Berechnung, zum Schluss genau `{"type":"result","geojson":{...}}` oder bei einem Subprozess-Fehler `{"type":"error","detail":"..."}` (siehe Design-Entscheidungen) |
 | `POST /api/verflechtungsmatrix` | Luftlinien-Vorschau der Relationen vor der Umlegung (Direktimport, kein GraphHopper nötig) |
 | `POST /api/segmentierung` | Zerlegt die übergebenen Ergebnisnetz-Features in einzelne OSM-Kanten mit VFS-/Verkehrsart-/Umfeldnutzungs-Attributen |
 | `POST /api/auswertung/verbindungsbezogen` | SAQ-Verteilung je Netzzustand (braucht kein `osm_network.csv`) |
@@ -247,3 +247,23 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   Bewusst ein anderes Rot als `SEVAS_FARBE` (`#ff0000`, exklusiv für
   amtliche SEVAS-Restriktionen reserviert), damit beide Bedeutungen von
   "gesperrt/rot" im Kartenbild unterscheidbar bleiben.
+- **`/api/netzbildung` ist der erste Streaming-Endpunkt der App**:
+  `netzbildung_batch.py` loggt schon lange pro Relation eine sofort
+  geflushte Zeile (`"[INFO] Relation {id}: ..."`, plus vorab die
+  Gesamtzahl) — diese Information war bisher nur im Server-Log sichtbar,
+  weil `subprocess.run(capture_output=True)` alles bis zum Prozessende
+  puffert. Jetzt liest ein Generator per `subprocess.Popen` zeilenweise mit
+  und reicht die schon vorhandenen Log-Zeilen als NDJSON-`progress`-Events
+  durch, bevor am Ende ein `result`- (oder `error`-)Event folgt
+  (`StreamingResponse`, `media_type="application/x-ndjson"`). Kein
+  Job-/Polling-Unterbau nötig, da eine einzelne HTTP-Verbindung reicht und
+  `netzbildung_batch.py`/`core/` selbst unverändert bleiben. Wichtige
+  Falle dabei: `StreamingResponse` iteriert den Generator lazily, erst
+  *nachdem* die Route-Funktion zurückgekehrt ist — das
+  `with tempfile.TemporaryDirectory(...)` muss deshalb komplett innerhalb
+  des Generators liegen, sonst wäre das Verzeichnis schon gelöscht, wenn
+  der Generator später die Ergebnisdatei liest. Bewusster Tradeoff: ein
+  Subprozess-Fehler kann ab Streamingbeginn nicht mehr als HTTP 502
+  gemeldet werden (Statuscode 200 ist schon committet) und wird stattdessen
+  zu einem `error`-Event im Stream; das Frontend prüft explizit auf
+  `type === "error"` statt sich auf einen Non-200-Status zu verlassen.

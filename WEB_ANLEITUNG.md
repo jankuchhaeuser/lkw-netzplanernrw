@@ -117,7 +117,10 @@ Anbindungspunkte. Ein Planfall-Lauf
 legt automatisch ZWEI Einträge in "Ergebnisnetze" an (Nullfall und
 Planfall), da die Methodik beide zum Vergleich mitliefert. Jeder
 Berechnen-Lauf bleibt erhalten; über die Häkchen in der Liste steuerst du,
-welche Ergebnisnetze gerade auf der Karte sichtbar sind.
+welche Ergebnisnetze gerade auf der Karte sichtbar sind. Während der
+Berechnung zeigt ein schmaler Fortschrittsbalken unter dem
+"Berechnen"-Button sowie der Statustext ("Berechne... (3/12)"), wie viele
+der abgeleiteten Relationen bereits geroutet wurden.
 
 ### Netz in Kanten segmentieren
 
