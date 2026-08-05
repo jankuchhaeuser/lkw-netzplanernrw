@@ -62,7 +62,9 @@ gleichnamigen Checkboxen im QGIS-Plugin:
 - **ALKIS tatsächliche Nutzung**: die sechs Nutzungsarten, die auch in die
   Berechnung von `angebaut_sensibel` eingehen (siehe Netzsegmentierung,
   Abschnitt 9), als eingefärbte Flächen. Eine aufklappbare Legende dazu
-  erscheint unten links auf der Karte, sobald der Haken aktiv ist.
+  erscheint unten links auf der Karte, sobald der Haken aktiv ist — jede
+  Nutzungsart lässt sich dort einzeln über ihre Checkbox ein-/ausblenden.
+  Quellenverweis ("Geobasis-DE/BKG 2026") am unteren Rand der Legende.
 
 Beide laden ausschließlich den sichtbaren Kartenausschnitt nach — anders als
 im Plugin (das den kompletten Layer einmalig lädt und danach nur die

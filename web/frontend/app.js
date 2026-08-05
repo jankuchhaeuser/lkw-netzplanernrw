@@ -464,6 +464,17 @@ function ensureSevasLayer() {
   });
 }
 
+// Welche Nutzungsarten aktuell in der Legende angehakt sind -- steuert den
+// Layer-Filter (nicht nur die Farbe), damit abgewaehlte Flaechen auch aus
+// dem Hit-Testing (Klick/Rendering) verschwinden statt nur unsichtbar
+// eingefaerbt zu werden. Alle 6 initial aktiv.
+const alkisAktiveNutzarten = new Set(Object.keys(ALKIS_NUTZARTEN_FARBEN));
+
+function applyAlkisFilter() {
+  if (!map.getLayer(ALKIS_FILL_LAYER_ID)) return;
+  map.setFilter(ALKIS_FILL_LAYER_ID, ["in", ["get", "nutzart"], ["literal", [...alkisAktiveNutzarten]]]);
+}
+
 function ensureAlkisLayer() {
   if (map.getLayer(ALKIS_FILL_LAYER_ID)) return;
   map.addSource(ALKIS_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
@@ -477,6 +488,7 @@ function ensureAlkisLayer() {
     layout: { visibility: "none" },
     paint: { "fill-color": matchExpr, "fill-opacity": 0.5, "fill-outline-color": matchExpr },
   });
+  applyAlkisFilter();
 }
 
 // Gemeinsame Update-Logik fuer beide WFS-Referenzlayer -- viewport-begrenzt
@@ -534,10 +546,23 @@ document.getElementById("sevas-toggle").addEventListener("change", updateSevas);
 map.on("moveend", updateSevasDebounced);
 
 // Statisch (die 6 Nutzungsarten stehen fest, unabhaengig vom geladenen
-// Kartenausschnitt), daher einmalig statt bei jedem Fetch neu aufgebaut.
+// Kartenausschnitt), daher einmalig statt bei jedem Fetch neu aufgebaut. Jede
+// Zeile ist ein Checkbox-Label statt eines reinen Textes, damit sich
+// einzelne Flaechenarten ab-/auswaehlen lassen (siehe applyAlkisFilter()).
 document.getElementById("alkis-legende-eintraege").innerHTML = Object.entries(ALKIS_NUTZARTEN_FARBEN)
-  .map(([nutzart, farbe]) => `<span class="legende-eintrag"><span class="legende-swatch" style="background:${farbe}"></span>${escapeHtml(nutzart)}</span>`)
+  .map(([nutzart, farbe]) => `
+    <label class="legende-eintrag">
+      <input type="checkbox" checked data-nutzart="${escapeHtml(nutzart)}" />
+      <span class="legende-swatch" style="background:${farbe}"></span>${escapeHtml(nutzart)}
+    </label>`)
   .join("");
+document.getElementById("alkis-legende-eintraege").addEventListener("change", (e) => {
+  const nutzart = e.target.dataset.nutzart;
+  if (!nutzart) return;
+  if (e.target.checked) alkisAktiveNutzarten.add(nutzart);
+  else alkisAktiveNutzarten.delete(nutzart);
+  applyAlkisFilter();
+});
 
 let alkisFetchToken = { wert: 0 };
 function updateAlkis() {

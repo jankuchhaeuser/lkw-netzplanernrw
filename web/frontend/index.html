@@ -61,6 +61,9 @@
     font-size: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.15); }
   #alkis-legende summary { cursor: pointer; padding: 4px 0; font-weight: 600; }
   #alkis-legende .diagramm-legende { flex-direction: column; gap: 4px; margin: 4px 0 6px; }
+  #alkis-legende .legende-eintrag { cursor: pointer; }
+  #alkis-legende .legende-eintrag input { margin: 0; }
+  #alkis-legende .alkis-legende-quelle { font-size: 10px; color: #888; margin: 4px 0 0; }
 </style>
 </head>
 <body>
@@ -232,6 +235,7 @@
   <details id="alkis-legende" style="display: none">
     <summary>ALKIS-Legende</summary>
     <div class="diagramm-legende" id="alkis-legende-eintraege"></div>
+    <p class="alkis-legende-quelle">Geobasis-DE/BKG 2026</p>
   </details>
 
   <button type="button" id="quellenangabe-btn" title="Methodische Grundlage">ⓘ</button>
