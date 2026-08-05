@@ -53,29 +53,35 @@ Textfeld der Netzanpassung (Abschnitt 7).
 
 ## 6. Amtliche Referenzlayer anzeigen (optional)
 
-Zwei Haken unter "Amtliche Referenzlayer (WFS, nur NRW)", analog zu den
-gleichnamigen Checkboxen im QGIS-Plugin:
+Drei Haken unter "Amtliche Referenzlayer (WFS)":
 
-- **SEVAS Lkw-Restriktionen**: amtliche Lkw-Restriktionssegmente (Land NRW),
-  rot dargestellt. Mauszeiger über eine Restriktion zeigt VZ-Typ, Wert (falls
-  vorhanden) und Bezeichnung (Straße) in einem Tooltip.
-- **ALKIS tatsächliche Nutzung**: die sechs Nutzungsarten, die auch in die
-  Berechnung von `angebaut_sensibel` eingehen (siehe Netzsegmentierung,
-  Abschnitt 9), als eingefärbte Flächen. Eine aufklappbare Legende dazu
-  erscheint unten links auf der Karte, sobald der Haken aktiv ist — jede
-  Nutzungsart lässt sich dort einzeln über ihre Checkbox ein-/ausblenden.
-  Quellenverweis ("Geobasis-DE/BKG 2026") am unteren Rand der Legende. Beim
-  sehr nahen Heranzoomen wird zusätzlich die Flächenbezeichnung (Feld `bez`,
-  z. B. "Handel und Dienstleistung"; ohne Bezeichnung ersatzweise die
+- **SEVAS Lkw-Restriktionen** (nur NRW, analog zur gleichnamigen Checkbox im
+  QGIS-Plugin): amtliche Lkw-Restriktionssegmente, rot dargestellt.
+  Mauszeiger über eine Restriktion zeigt VZ-Typ, Wert (falls vorhanden) und
+  Bezeichnung (Straße) in einem Tooltip.
+- **ALKIS tatsächliche Nutzung** (nur NRW, analog zum Plugin): die sechs
+  Nutzungsarten, die auch in die Berechnung von `angebaut_sensibel`
+  eingehen (siehe Netzsegmentierung, Abschnitt 9), als eingefärbte Flächen.
+  Eine aufklappbare Legende dazu erscheint unten links auf der Karte,
+  sobald der Haken aktiv ist — jede Nutzungsart lässt sich dort einzeln
+  über ihre Checkbox ein-/ausblenden. Quellenverweis
+  ("Geobasis-DE/BKG 2026") am unteren Rand der Legende. Beim sehr nahen
+  Heranzoomen wird zusätzlich die Flächenbezeichnung (Feld `bez`, z. B.
+  "Handel und Dienstleistung"; ohne Bezeichnung ersatzweise die
   Nutzungsart) je Fläche eingeblendet.
+- **Gemeindegrenzen (VG250)** (bundesweit, kein Plugin-Äquivalent):
+  Gemeindegrenzen aus dem VG250-Datensatz (BKG) als gestrichelte Linie mit
+  Gemeindename. Quellenangabe ("© BKG \<Jahr\> dl-de/by-2-0", verlinkt zu
+  BKG und Lizenztext, Datenlizenz Deutschland Namensnennung 2.0) erscheint
+  automatisch in der Karten-Attribution unten rechts, sobald der Haken
+  aktiv war.
 
-Beide laden ausschließlich den sichtbaren Kartenausschnitt nach — anders als
-im Plugin (das den kompletten Layer einmalig lädt und danach nur die
-Sichtbarkeit umschaltet) wäre ein Komplettabruf für ganz NRW im Browser
-nicht praktikabel. Beim Herumschwenken/Zoomen wird bei aktiviertem Haken
+Alle drei laden ausschließlich den sichtbaren Kartenausschnitt nach —
+anders als im Plugin (das SEVAS/ALKIS komplett einmalig lädt und danach nur
+die Sichtbarkeit umschaltet) wäre ein Komplettabruf im Browser nicht
+praktikabel. Beim Herumschwenken/Zoomen wird bei aktiviertem Haken
 automatisch nachgeladen; ist der Ausschnitt zu groß, wird die Anzahl
-gedeckelt und ein entsprechender Hinweis eingeblendet. Decken nur
-Nordrhein-Westfalen ab.
+gedeckelt und ein entsprechender Hinweis eingeblendet.
 
 ## 7. Netzanpassung (optional)
 

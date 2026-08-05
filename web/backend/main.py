@@ -110,6 +110,16 @@ ALKIS_WFS_URL = "https://www.wfs.nrw.de/geobasis/wfs_nw_alkis_vereinfacht"
 ALKIS_TYPENAME = "ave:Nutzung"
 ALKIS_MAX_FEATURES = 3000
 
+# Bundesweiter WFS (BKG, nicht NRW-spezifisch wie die beiden obigen) --
+# Verwaltungsgebiete 1:250.000, hier nur die Gemeinde-Ebene (vg250_gem).
+# Lizenz "Datenlizenz Deutschland Namensnennung 2.0" (dl-de/by-2-0) verlangt
+# verlinkte Namensnennung von BKG und Lizenz -- umgesetzt ueber die
+# "attribution" der MapLibre-Source in app.js (erscheint automatisch in der
+# Karten-Attribution), nicht hier serverseitig.
+VG250_WFS_URL = "https://sgx.geodatenzentrum.de/wfs_vg250"
+VG250_GEM_TYPENAME = "vg250:vg250_gem"
+VG250_GEM_MAX_FEATURES = 2000
+
 
 def _wfs_getfeature(url, typename, bbox, achsreihenfolge, max_features):
     """GetFeature-Request (WFS 2.0.0, KVP) gegen einen der beiden NRW-Dienste,
@@ -133,6 +143,24 @@ def _wfs_getfeature(url, typename, bbox, achsreihenfolge, max_features):
     response = requests.get(url, params=params, timeout=30)
     response.raise_for_status()
     return gpd.read_file(io.BytesIO(response.content))
+
+
+def _wfs_getfeature_geojson(url, typename, bbox, max_features):
+    """Wie _wfs_getfeature(), aber fuer WFS-Dienste, die outputFormat=
+    application/json direkt unterstuetzen (hier: der GeoServer-basierte
+    VG250-Dienst) -- kein GML-Umweg noetig, und dieser Dienst akzeptiert im
+    BBOX-Parameter die uebliche lon,lat-Reihenfolge (anders als die beiden
+    NRW-Dienste oben, siehe _wfs_getfeature())."""
+    min_lon, min_lat, max_lon, max_lat = bbox
+    params = {
+        "SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature",
+        "TYPENAMES": typename, "SRSNAME": "EPSG:4326", "OUTPUTFORMAT": "application/json",
+        "BBOX": "{0},{1},{2},{3},EPSG:4326".format(min_lon, min_lat, max_lon, max_lat),
+        "COUNT": str(max_features),
+    }
+    response = requests.get(url, params=params, timeout=30)
+    response.raise_for_status()
+    return response.json()
 
 
 def _ist_wahr(wert):
@@ -355,6 +383,27 @@ def alkis_wfs(min_lon: float, min_lat: float, max_lon: float, max_lat: float):
 
     spalten = [c for c in ("nutzart", "bez", "geometry") if c in gdf.columns]
     geojson = json.loads(gdf[spalten].to_json())
+    geojson["truncated"] = truncated
+    return JSONResponse(geojson)
+
+
+@app.get("/api/vg250_gem_wfs")
+def vg250_gem_wfs(min_lon: float, min_lat: float, max_lon: float, max_lat: float):
+    try:
+        geojson = _wfs_getfeature_geojson(
+            VG250_WFS_URL, VG250_GEM_TYPENAME, (min_lon, min_lat, max_lon, max_lat),
+            max_features=VG250_GEM_MAX_FEATURES,
+        )
+    except requests.RequestException:
+        raise HTTPException(502, "VG250-WFS (BKG) nicht erreichbar.")
+
+    truncated = len(geojson.get("features", [])) >= VG250_GEM_MAX_FEATURES
+    for feature in geojson.get("features", []):
+        props = feature.get("properties") or {}
+        # Nur die im Frontend genutzten Felder durchreichen (gen =
+        # Gemeindename, bez = Bezeichnung der Gemeindeebene, z.B. "Stadt")
+        # statt der gut 20 statistischen Schluesselfelder des VG250-Schemas.
+        feature["properties"] = {"gen": props.get("gen"), "bez": props.get("bez")}
     geojson["truncated"] = truncated
     return JSONResponse(geojson)
 

@@ -73,10 +73,12 @@ kein Neuladen.
   (Hierarchiestufe A–D bzw. Straßenklasse)
 - OSM-Netz-Anzeige (Way-IDs im sichtbaren Ausschnitt, ab Zoom 13, Klick auf
   Kante übernimmt die ID in die Netzanpassung)
-- Amtliche Referenzlayer (WFS, nur NRW): SEVAS Lkw-Restriktionen (rot, Hover
-  zeigt VZ-Typ/Wert/Bezeichnung) und ALKIS tatsächliche Nutzung (eingefärbt
-  nach Nutzungsart, mit aufklappbarer Legende unten links), je viewport-
-  begrenzt nachgeladen (siehe Design-Entscheidungen unten)
+- Amtliche Referenzlayer (WFS): SEVAS Lkw-Restriktionen (nur NRW, rot,
+  Hover zeigt VZ-Typ/Wert/Bezeichnung), ALKIS tatsächliche Nutzung (nur
+  NRW, eingefärbt nach Nutzungsart, mit aufklappbarer Legende unten links)
+  und Gemeindegrenzen VG250 (bundesweit, gestrichelte Linie mit
+  Gemeindename), je viewport-begrenzt nachgeladen (siehe
+  Design-Entscheidungen unten)
 - Netzanpassung (optional): OSM-Way-IDs sperren / Geschwindigkeit begrenzen /
   Priorität ändern
 - Verflechtungsmatrix-Vorschau: Luftlinien vor der Umlegung, farblich nach
@@ -107,6 +109,7 @@ Alle POST-Endpunkte erwarten/liefern JSON, außer wo vermerkt.
 | `GET /api/osm_netz` | OSM-Kanten im Kartenausschnitt (Bounding Box als Query-Parameter), gedeckelt auf `OSM_NETWORK_MAX_FEATURES=5000` |
 | `GET /api/sevas_wfs` | SEVAS-Lkw-Restriktionssegmente im Kartenausschnitt, Proxy gegen den amtlichen WFS (sevas.nrw.de), gedeckelt auf `SEVAS_MAX_FEATURES=3000` |
 | `GET /api/alkis_wfs` | ALKIS-Nutzungsflächen (6 sensible Nutzungsarten, siehe `ALKIS_NUTZARTEN`) im Kartenausschnitt, Proxy gegen den amtlichen WFS (wfs.nrw.de), gedeckelt auf `ALKIS_MAX_FEATURES=3000` |
+| `GET /api/vg250_gem_wfs` | Gemeindegrenzen (VG250, bundesweit) im Kartenausschnitt, Proxy gegen den WFS des BKG (geodatenzentrum.de), gedeckelt auf `VG250_GEM_MAX_FEATURES=2000` |
 | `POST /api/netzbildung` | Nullfall-/Planfall-Berechnung über die volle Verflechtungsmatrix (Subprozess, siehe oben) |
 | `POST /api/verflechtungsmatrix` | Luftlinien-Vorschau der Relationen vor der Umlegung (Direktimport, kein GraphHopper nötig) |
 | `POST /api/segmentierung` | Zerlegt die übergebenen Ergebnisnetz-Features in einzelne OSM-Kanten mit VFS-/Verkehrsart-/Umfeldnutzungs-Attributen |
@@ -169,13 +172,32 @@ Ergebnisnetz-Response von `/api/netzbildung`).
   deutlich mehr) wäre im Browser nicht praktikabel. Der Browser selbst kann
   die Dienste mangels CORS-Freigabe nicht direkt anfragen, daher zwei
   serverseitige Proxy-Endpunkte.
-- **WFS-Achsreihenfolge-Falle**: beide Dienste verlangen für `EPSG:4326` im
-  `BBOX`-Parameter zwingend `lat,lon`-Reihenfolge, nicht das GIS-übliche
-  `lon,lat` — empirisch ermittelt (nicht aus einer Doku), da eine falsche
-  Reihenfolge kommentarlos mit `numberReturned="0"` statt einem Fehler
-  beantwortet wird (`_wfs_getfeature()` in `main.py`, Parameter
-  `achsreihenfolge`). Leicht zu verwechseln mit "Dienst hat für dieses
-  Gebiet keine Daten".
+- **WFS-Achsreihenfolge-Falle**: SEVAS und ALKIS (beide NRW) verlangen für
+  `EPSG:4326` im `BBOX`-Parameter zwingend `lat,lon`-Reihenfolge, nicht das
+  GIS-übliche `lon,lat` — empirisch ermittelt (nicht aus einer Doku), da
+  eine falsche Reihenfolge kommentarlos mit `numberReturned="0"` statt
+  einem Fehler beantwortet wird (`_wfs_getfeature()` in `main.py`,
+  Parameter `achsreihenfolge`). Leicht zu verwechseln mit "Dienst hat für
+  dieses Gebiet keine Daten". Der VG250-Dienst (BKG, GeoServer) verhält
+  sich anders und akzeptiert `lon,lat` — vor dem Wiederverwenden dieses
+  Musters für einen weiteren Dienst also immer zuerst empirisch pruefen,
+  nicht annehmen.
+- **VG250: direktes GeoJSON statt GML-Parsing**: anders als SEVAS/ALKIS
+  (`_wfs_getfeature()`, GML-Antwort per `geopandas`/GDAL geparst, siehe
+  oben) unterstützt der GeoServer-basierte VG250-Dienst `outputFormat=
+  application/json` direkt (`_wfs_getfeature_geojson()` in `main.py`) —
+  einfacher und ohne GDAL-Umweg, aber kein pauschales Muster für alle
+  WFS-Dienste, siehe Achsreihenfolge-Punkt oben.
+- **VG250-Namensnennung über MapLibre-Attribution statt eigener UI**: die
+  Lizenz "Datenlizenz Deutschland Namensnennung 2.0" (dl-de/by-2-0)
+  verlangt eine verlinkte Namensnennung von BKG und Lizenztext. Statt einer
+  eigenen Legende (wie bei ALKIS) trägt die `vg250-gem`-Source in `app.js`
+  ein `attribution`-Feld (`VG250_ATTRIBUTION`), das MapLibre automatisch in
+  seiner eingebauten Attribution-Kontrolle (unten rechts) anzeigt, sobald
+  die Source einmal angelegt wurde — bleibt dort auch nach Abwählen des
+  Häkchens stehen (Source wird nicht entfernt, nur die Layer-Sichtbarkeit),
+  was fürs Lizenzieren unschädlich ist (mehr Namensnennung als nötig ist
+  kein Verstoß).
 - **ALKIS-Flächenbezeichnung (`bez`)**: analog zum Plugin (dort
   skalenabhängig ab 1:300, `ALKIS_BEZEICHNUNG_MAX_MASSSTAB` in
   `lkw_netzplanung_dialog.py`) als eigener Symbol-Layer

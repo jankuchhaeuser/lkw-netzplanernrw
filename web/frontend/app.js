@@ -103,6 +103,22 @@ const ALKIS_NUTZARTEN_FARBEN = {
   "Wohnbaufläche": "#fde725",
 };
 
+// Bundesweiter WFS (BKG) -- Gemeindegrenzen aus den Verwaltungsgebieten
+// 1:250.000 (VG250), anders als SEVAS/ALKIS oben nicht auf NRW beschraenkt.
+// Lizenz "Datenlizenz Deutschland Namensnennung 2.0" (dl-de/by-2-0)
+// verlangt verlinkte Namensnennung von BKG und Lizenz -- ueber die
+// "attribution" der Source unten umgesetzt, damit sie in der
+// MapLibre-eigenen Attribution-Kontrolle (unten rechts) erscheint, statt
+// eine eigene Lizenztext-UI nachzubauen.
+const VG250_GEM_SOURCE_ID = "vg250-gem";
+const VG250_GEM_LINE_LAYER_ID = "vg250-gem-linien";
+const VG250_GEM_LABEL_LAYER_ID = "vg250-gem-beschriftung";
+const VG250_GEM_FARBE = "#000000";
+const VG250_ATTRIBUTION =
+  '© <a href="https://www.bkg.bund.de" target="_blank" rel="noopener">BKG</a> ' +
+  new Date().getFullYear() +
+  ' <a href="https://www.govdata.de/dl-de/by-2-0" target="_blank" rel="noopener">dl-de/by-2-0</a>';
+
 const RESULT_SOURCE_ID = "ergebnis";
 const RESULT_LAYER_ID = "ergebnis-linien";
 
@@ -123,6 +139,7 @@ const LAYER_STACK_ORDER = [
   SEGMENTIERUNG_LINE_LAYER_ID, SEGMENTIERUNG_HERVORHEBUNG_LAYER_ID,
   OSM_NETZ_LINE_LAYER_ID, OSM_NETZ_LABEL_LAYER_ID,
   SEVAS_LAYER_ID,
+  VG250_GEM_LINE_LAYER_ID, VG250_GEM_LABEL_LAYER_ID,
   VERFLECHTUNGSMATRIX_LAYER_ID, RESULT_LAYER_ID,
 ];
 
@@ -596,6 +613,51 @@ function updateSevasDebounced() {
 }
 document.getElementById("sevas-toggle").addEventListener("change", updateSevas);
 map.on("moveend", updateSevasDebounced);
+
+function ensureVg250GemLayer() {
+  if (map.getLayer(VG250_GEM_LINE_LAYER_ID)) return;
+  map.addSource(VG250_GEM_SOURCE_ID, {
+    type: "geojson",
+    data: { type: "FeatureCollection", features: [] },
+    attribution: VG250_ATTRIBUTION,
+  });
+  addLayerOrdered({
+    id: VG250_GEM_LINE_LAYER_ID,
+    type: "line",
+    source: VG250_GEM_SOURCE_ID,
+    layout: { visibility: "none" },
+    paint: { "line-color": VG250_GEM_FARBE, "line-width": 1.2, "line-dasharray": [3, 2] },
+  });
+  addLayerOrdered({
+    id: VG250_GEM_LABEL_LAYER_ID,
+    type: "symbol",
+    source: VG250_GEM_SOURCE_ID,
+    layout: {
+      visibility: "none",
+      "symbol-placement": "line",
+      "text-field": ["get", "gen"],
+      "text-size": 11,
+      "text-font": ["Noto Sans Regular"],
+    },
+    paint: { "text-color": "#333333", "text-halo-color": "#ffffff", "text-halo-width": 1.2 },
+  });
+}
+
+let vg250GemFetchToken = { wert: 0 };
+function updateVg250Gem() {
+  updateWfsLayer({
+    toggleId: "vg250-gem-toggle", hintId: "vg250-gem-hint",
+    layerIds: [VG250_GEM_LINE_LAYER_ID, VG250_GEM_LABEL_LAYER_ID], sourceId: VG250_GEM_SOURCE_ID,
+    apiPath: "/api/vg250_gem_wfs", ensureLayer: ensureVg250GemLayer, tokenRef: vg250GemFetchToken,
+  });
+}
+let vg250GemDebounceTimer = null;
+function updateVg250GemDebounced() {
+  clearTimeout(vg250GemDebounceTimer);
+  vg250GemDebounceTimer = setTimeout(updateVg250Gem, 300);
+}
+document.getElementById("vg250-gem-toggle").addEventListener("change", updateVg250Gem);
+map.on("moveend", updateVg250GemDebounced);
 
 // Statisch (die 6 Nutzungsarten stehen fest, unabhaengig vom geladenen
 // Kartenausschnitt), daher einmalig statt bei jedem Fetch neu aufgebaut. Jede
