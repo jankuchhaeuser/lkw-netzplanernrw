@@ -42,7 +42,7 @@ Frontend wird vom Backend mitgeliefert — `http://localhost:8000` im Browser.
 | Variable | Default | Zweck |
 |---|---|---|
 | `LKW_GH_URL` | `http://localhost:8988` | GraphHopper-Server-URL |
-| `LKW_OSM_NETWORK_CSV` | `osm_network.csv` neben `qgis_lkw_tool/` | Postgres-Export (osm_id, geom_25832 als EWKB-Hex, Umfeldnutzungs-Attribute); ohne diese Datei laufen Netzbildung, Verflechtungsmatrix-Vorschau und die verbindungsbezogene Auswertung trotzdem — OSM-Netz-Anzeige, Segmentierung und netzbezogene Auswertung liefern dann `503`. |
+| `LKW_OSM_NETWORK_CSV` | `osm_network.csv` neben diesem Repo-Root (also ein Verzeichnis über dem Checkout) | Postgres-Export (osm_id, geom_25832 als EWKB-Hex, Umfeldnutzungs-Attribute); ohne diese Datei laufen Netzbildung, Verflechtungsmatrix-Vorschau und die verbindungsbezogene Auswertung trotzdem — OSM-Netz-Anzeige, Segmentierung und netzbezogene Auswertung liefern dann `503`. Der Default-Pfad ist relativ zu `web/backend/main.py` berechnet (vier Verzeichnisse nach oben) und muss bei jeder Änderung an der Verzeichnistiefe von `main.py` neu geprüft werden — auf dieser Maschine liegt die tatsächliche Datei unter `../LkwNetzplanerNRW/osm_network.csv` (Sibling-Verzeichnis, nicht direkt über diesem Repo), die Variable muss also explizit gesetzt werden. |
 
 ### Bekannte Eigenheit der lokalen Preview-Umgebung
 
