@@ -73,8 +73,9 @@ kein Neuladen.
   (Hierarchiestufe A–D bzw. Straßenklasse)
 - OSM-Netz-Anzeige (Way-IDs im sichtbaren Ausschnitt, ab Zoom 13, Klick auf
   Kante übernimmt die ID in die Netzanpassung)
-- Amtliche Referenzlayer (WFS, nur NRW): SEVAS Lkw-Restriktionen (rot) und
-  ALKIS tatsächliche Nutzung (eingefärbt nach Nutzungsart), je viewport-
+- Amtliche Referenzlayer (WFS, nur NRW): SEVAS Lkw-Restriktionen (rot, Hover
+  zeigt VZ-Typ/Wert/Bezeichnung) und ALKIS tatsächliche Nutzung (eingefärbt
+  nach Nutzungsart, mit aufklappbarer Legende unten links), je viewport-
   begrenzt nachgeladen (siehe Design-Entscheidungen unten)
 - Netzanpassung (optional): OSM-Way-IDs sperren / Geschwindigkeit begrenzen /
   Priorität ändern

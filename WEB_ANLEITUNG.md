@@ -57,10 +57,12 @@ Zwei Haken unter "Amtliche Referenzlayer (WFS, nur NRW)", analog zu den
 gleichnamigen Checkboxen im QGIS-Plugin:
 
 - **SEVAS Lkw-Restriktionen**: amtliche Lkw-Restriktionssegmente (Land NRW),
-  rot dargestellt.
+  rot dargestellt. Mauszeiger über eine Restriktion zeigt VZ-Typ, Wert (falls
+  vorhanden) und Bezeichnung (Straße) in einem Tooltip.
 - **ALKIS tatsächliche Nutzung**: die sechs Nutzungsarten, die auch in die
   Berechnung von `angebaut_sensibel` eingehen (siehe Netzsegmentierung,
-  Abschnitt 9), als eingefärbte Flächen.
+  Abschnitt 9), als eingefärbte Flächen. Eine aufklappbare Legende dazu
+  erscheint unten links auf der Karte, sobald der Haken aktiv ist.
 
 Beide laden ausschließlich den sichtbaren Kartenausschnitt nach — anders als
 im Plugin (das den kompletten Layer einmalig lädt und danach nur die

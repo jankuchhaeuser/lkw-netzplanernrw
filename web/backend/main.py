@@ -320,7 +320,11 @@ def sevas_wfs(min_lon: float, min_lat: float, max_lon: float, max_lat: float):
         return JSONResponse({"type": "FeatureCollection", "features": [], "truncated": False})
 
     truncated = len(gdf) >= SEVAS_MAX_FEATURES
-    geojson = json.loads(gdf.to_json())
+    # Nur die im Hover-Popup gezeigten Felder (VZ-Typ, Wert, Bezeichnung) --
+    # der Dienst liefert daneben ~25 vz_*-Flags und Verwaltungsfelder
+    # (gemeinde/kreis/regbezirk), die die Antwort unnoetig aufblaehen wuerden.
+    spalten = [c for c in ("typ", "wert", "name", "geometry") if c in gdf.columns]
+    geojson = json.loads(gdf[spalten].to_json())
     geojson["truncated"] = truncated
     return JSONResponse(geojson)
 

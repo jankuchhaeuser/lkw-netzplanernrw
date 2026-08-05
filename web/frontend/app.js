@@ -445,6 +445,23 @@ function ensureSevasLayer() {
     layout: { visibility: "none" },
     paint: { "line-color": SEVAS_FARBE, "line-width": 2 },
   });
+
+  // Hover statt Klick, da die Restriktion selbst (nicht wie bei der
+  // Segmentierung eine anklickbare Auswahl) im Vordergrund steht -- ein
+  // Popup, das dem Mauszeiger folgt, genuegt.
+  const sevasHoverPopup = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
+  map.on("mouseenter", SEVAS_LAYER_ID, () => { map.getCanvas().style.cursor = "pointer"; });
+  map.on("mouseleave", SEVAS_LAYER_ID, () => {
+    map.getCanvas().style.cursor = "";
+    sevasHoverPopup.remove();
+  });
+  map.on("mousemove", SEVAS_LAYER_ID, (e) => {
+    if (!e.features || e.features.length === 0) return;
+    const p = e.features[0].properties;
+    const zeilen = [`VZ-Typ: ${escapeHtml(p.typ || "-")}`, `Bez: ${escapeHtml(p.name || "-")}`];
+    if (p.wert) zeilen.push(`Wert: ${escapeHtml(p.wert)}`);
+    sevasHoverPopup.setLngLat(e.lngLat).setHTML(zeilen.join("<br/>")).addTo(map);
+  });
 }
 
 function ensureAlkisLayer() {
@@ -516,8 +533,15 @@ function updateSevasDebounced() {
 document.getElementById("sevas-toggle").addEventListener("change", updateSevas);
 map.on("moveend", updateSevasDebounced);
 
+// Statisch (die 6 Nutzungsarten stehen fest, unabhaengig vom geladenen
+// Kartenausschnitt), daher einmalig statt bei jedem Fetch neu aufgebaut.
+document.getElementById("alkis-legende-eintraege").innerHTML = Object.entries(ALKIS_NUTZARTEN_FARBEN)
+  .map(([nutzart, farbe]) => `<span class="legende-eintrag"><span class="legende-swatch" style="background:${farbe}"></span>${escapeHtml(nutzart)}</span>`)
+  .join("");
+
 let alkisFetchToken = { wert: 0 };
 function updateAlkis() {
+  document.getElementById("alkis-legende").style.display = document.getElementById("alkis-toggle").checked ? "block" : "none";
   updateWfsLayer({
     toggleId: "alkis-toggle", hintId: "alkis-hint", layerId: ALKIS_FILL_LAYER_ID, sourceId: ALKIS_SOURCE_ID,
     apiPath: "/api/alkis_wfs", ensureLayer: ensureAlkisLayer, tokenRef: alkisFetchToken,
