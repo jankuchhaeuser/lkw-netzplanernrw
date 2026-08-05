@@ -109,9 +109,9 @@
 
       <fieldset>
         <legend>Amtliche Referenzlayer (WFS)</legend>
-        <label><input type="checkbox" id="sevas-toggle" /> SEVAS Lkw-Restriktionen (nur NRW)</label>
+        <label><input type="checkbox" id="sevas-toggle" /> SEVAS Lkw-Restriktionen</label>
         <p class="hint" id="sevas-hint"></p>
-        <label><input type="checkbox" id="alkis-toggle" /> ALKIS tatsächliche Nutzung (nur NRW)</label>
+        <label><input type="checkbox" id="alkis-toggle" /> ALKIS tatsächliche Nutzung</label>
         <p class="hint" id="alkis-hint"></p>
         <label><input type="checkbox" id="vg250-gem-toggle" /> Gemeindegrenzen (VG250)</label>
         <p class="hint" id="vg250-gem-hint"></p>
@@ -212,7 +212,7 @@
       <div class="auswertung-row">
         <strong>Innergemeindliche Zentralitäten &amp; Anbindungspunkte</strong>
         <p class="hint">Export als GeoPackage (Layer "zentralitaeten"/"anbindungspunkte") -- dasselbe Format, das core/netzbildung_batch.py als Eingabe erwartet. Import ergänzt die aktuell erfassten Punkte auf der Hauptseite (ersetzt sie nicht).</p>
-        <label>Dateiname (optional) <input type="text" id="punkte-gpkg-export-dateiname" placeholder="leer = automatisch (eingabedaten_<Tag>_<Std-Min>.gpkg)" /></label>
+        <label>Dateiname <input type="text" id="punkte-gpkg-export-dateiname" placeholder="optional, sonst automatisch erzeugt" /></label>
         <button type="button" id="punkte-gpkg-export-btn">Als GeoPackage exportieren</button>
         <p class="hint" id="punkte-gpkg-export-hint"></p>
         <label>GeoPackage importieren <input type="file" id="punkte-gpkg-import-input" accept=".gpkg" /></label>
@@ -222,7 +222,7 @@
       <div class="auswertung-row">
         <strong>Ergebnisnetze</strong>
         <p class="hint">Exportiert die aktuell auf der Hauptseite angehakten Ergebnisnetze als eine GeoPackage-Datei.</p>
-        <label>Dateiname (optional) <input type="text" id="ergebnisnetze-gpkg-dateiname" placeholder="leer = lkw_ergebnisnetze.gpkg" /></label>
+        <label>Dateiname <input type="text" id="ergebnisnetze-gpkg-dateiname" placeholder="optional, sonst automatisch erzeugt" /></label>
         <button type="button" id="ergebnisnetze-gpkg-btn">Als GeoPackage exportieren</button>
         <p class="hint" id="ergebnisnetze-gpkg-hint"></p>
       </div>

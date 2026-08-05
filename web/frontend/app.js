@@ -158,6 +158,19 @@ const NETZANPASSUNG_AKTION_LABELS = {
   prioritaet_aendern: "Priorität ändern",
 };
 
+// Gespeicherter Wert (ASCII, kompatibel mit core/relations.py und dem
+// GeoPackage-Exportformat) vs. Anzeigetext mit korrekter Rechtschreibung --
+// 1:1 aus STRASSENKLASSE_ANZEIGE in lkw_netzplanung_dialog.py uebernommen.
+const STRASSENKLASSE_ANZEIGE = {
+  Bundesstrasse: "Bundesstraße",
+  Landesstrasse: "Landesstraße",
+  Kreisstrasse: "Kreisstraße",
+  Sonstige_HVS: "Sonstige HVS",
+};
+function strassenklasseAnzeige(wert) {
+  return STRASSENKLASSE_ANZEIGE[wert] || wert;
+}
+
 const state = {
   zentralitaeten: [],
   anbindungspunkte: [],
@@ -241,7 +254,7 @@ function renderLists() {
   aList.innerHTML = "";
   state.anbindungspunkte.forEach((p, i) => {
     const li = document.createElement("li");
-    li.innerHTML = `<span>${escapeHtml(p.name)} (${p.strassenklasse})</span>`;
+    li.innerHTML = `<span>${escapeHtml(p.name)} (${escapeHtml(strassenklasseAnzeige(p.strassenklasse))})</span>`;
     const btn = document.createElement("button");
     btn.textContent = "×";
     btn.onclick = () => removePoint("anbindungspunkt", i);
@@ -334,8 +347,8 @@ map.on("click", (e) => {
   form.innerHTML = `
     <strong>${label} hinzufügen</strong>
     <label>Name <input type="text" name="name" required autofocus /></label>
-    <label>${field === "hierarchiestufe" ? "Hierarchiestufe" : "Strassenklasse"}
-      <select name="category">${options.map((o) => `<option value="${o}">${o}</option>`).join("")}</select>
+    <label>${field === "hierarchiestufe" ? "Hierarchiestufe" : "Straßenklasse"}
+      <select name="category">${options.map((o) => `<option value="${o}">${escapeHtml(strassenklasseAnzeige(o))}</option>`).join("")}</select>
     </label>
     <button type="submit">Hinzufügen</button>
   `;
