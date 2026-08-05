@@ -822,8 +822,12 @@ def auswertung_netzbezogen(req: SegmentierungRequest):
 def netzbildung(req: NetzbildungRequest):
     if not req.zentralitaeten:
         raise HTTPException(400, "Mindestens eine Innergemeindliche Zentralität erforderlich.")
-    if not req.anbindungspunkte:
-        raise HTTPException(400, "Mindestens ein Anbindungspunkt erforderlich.")
+    # Kein Anbindungspunkt-Zwang: ohne Anbindungspunkte liefert
+    # build_verflechtungsmatrix() nur Binnenverkehr-Relationen (siehe
+    # relations.py) -- eine reine Netzbildung zwischen Zentralitaeten ist ein
+    # gueltiger Anwendungsfall. netzbildung_batch.py meldet von sich aus
+    # einen klaren Fehler, falls dabei ueberhaupt keine Relation entsteht
+    # (z. B. nur 1 Zentralitaet und 0 Anbindungspunkte).
     if req.mode == "planfall" and req.vorgabe_saq is None:
         raise HTTPException(400, "vorgabe_saq ist bei mode=planfall erforderlich.")
     if not (req.include_quell_ziel or req.include_binnen or req.include_durchgang):
@@ -899,8 +903,7 @@ def verflechtungsmatrix(req: VerflechtungsmatrixRequest):
     noetig, relations.py ist bewusst dependency-frei -- siehe Import oben)."""
     if not req.zentralitaeten:
         raise HTTPException(400, "Mindestens eine Innergemeindliche Zentralität erforderlich.")
-    if not req.anbindungspunkte:
-        raise HTTPException(400, "Mindestens ein Anbindungspunkt erforderlich.")
+    # Kein Anbindungspunkt-Zwang, siehe Kommentar in /api/netzbildung.
     if not (req.include_quell_ziel or req.include_binnen or req.include_durchgang):
         raise HTTPException(400, "Mindestens eine Verkehrsart muss aktiv sein.")
 

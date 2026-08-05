@@ -186,3 +186,13 @@ Ergebnisnetz-Response von `/api/netzbildung`).
   umgerechneter Wert — eine Print-Maßstabszahl lässt sich nicht verlustfrei
   auf einen Web-Mercator-Zoomlevel übertragen (abhängig von
   Breitengrad/DPI-Annahme).
+- **Netzbildung ohne Anbindungspunkte erlaubt**: `/api/netzbildung` und
+  `/api/verflechtungsmatrix` verlangen nur noch mindestens eine
+  Innergemeindliche Zentralität, keinen Anbindungspunkt mehr.
+  `build_verflechtungsmatrix()` (`core/relations.py`) überspringt
+  Quell-/Ziel- und Durchgangsverkehre still (0 Relationen statt
+  `ValueError`), wenn keine Anbindungspunkte vorliegen — eine reine
+  Netzbildung zwischen Zentralitäten (nur Binnenverkehr) ist ein gültiger
+  Anwendungsfall. Bleiben am Ende gar keine Relationen übrig (z. B. nur 1
+  Zentralität und 0 Anbindungspunkte), meldet `netzbildung_batch.py` das
+  weiterhin als klaren Fehler statt eines leeren Ergebnisses.

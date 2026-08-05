@@ -649,9 +649,9 @@ function updateVerflechtungsmatrix() {
   }
   btn.textContent = "Verflechtungsmatrix ausblenden";
 
-  if (state.zentralitaeten.length === 0 || state.anbindungspunkte.length === 0) {
+  if (state.zentralitaeten.length === 0) {
     map.setLayoutProperty(VERFLECHTUNGSMATRIX_LAYER_ID, "visibility", "none");
-    hint.textContent = "Mindestens eine Innergemeindliche Zentralität und ein Anbindungspunkt erforderlich.";
+    hint.textContent = "Mindestens eine Innergemeindliche Zentralität erforderlich.";
     return;
   }
 
@@ -1515,10 +1515,6 @@ setupAuswertungBox({
 document.getElementById("berechnen-btn").addEventListener("click", async () => {
   if (state.zentralitaeten.length === 0) {
     setStatus("Mindestens eine Innergemeindliche Zentralität erforderlich.", "error");
-    return;
-  }
-  if (state.anbindungspunkte.length === 0) {
-    setStatus("Mindestens ein Anbindungspunkt erforderlich.", "error");
     return;
   }
 

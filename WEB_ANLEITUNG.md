@@ -97,7 +97,11 @@ keinen GraphHopper-Server.
 ## 9. Berechnen
 
 Unter "Berechnung" **Nullfall** oder **Planfall** (mit Ziel-SAQ) wählen,
-gewünschte Verkehrsarten ankreuzen, "Berechnen" klicken. Ein Planfall-Lauf
+gewünschte Verkehrsarten ankreuzen, "Berechnen" klicken. Anbindungspunkte
+sind dabei optional — ohne sie liefert Quell-/Zielverkehr und
+Durchgangsverkehr keine Relationen, Binnenverkehr zwischen mindestens zwei
+Innergemeindlichen Zentralitäten funktioniert aber auch ganz ohne
+Anbindungspunkte. Ein Planfall-Lauf
 legt automatisch ZWEI Einträge in "Ergebnisnetze" an (Nullfall und
 Planfall), da die Methodik beide zum Vergleich mitliefert. Jeder
 Berechnen-Lauf bleibt erhalten; über die Häkchen in der Liste steuerst du,

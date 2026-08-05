@@ -185,11 +185,18 @@ def build_verflechtungsmatrix(zentralitaeten, anbindungspunkte,
     Baut die vollstaendige Verflechtungsmatrix aus den gewuenschten Verkehrsarten
     mit einer durchgehenden relation_id-Nummerierung (Reihenfolge: Quell-/Ziel,
     dann Binnen, dann Durchgang).
+
+    Ohne Anbindungspunkte werden Quell-/Ziel- und Durchgangsverkehre bewusst
+    still uebersprungen (0 Relationen) statt einen ValueError auszuloesen --
+    eine reine Netzbildung zwischen Zentralitaeten (nur Binnenverkehr) ist ein
+    gueltiger Anwendungsfall, kein Datenfehler. validate_anbindungspunkte()
+    bleibt trotzdem streng fuer den Fall, dass Anbindungspunkte vorhanden,
+    aber fehlerhaft sind (z. B. ungueltige strassenklasse).
     """
     relations = []
     next_id = 1
 
-    if include_quell_ziel:
+    if include_quell_ziel and anbindungspunkte:
         part = build_quell_ziel_relationen(zentralitaeten, anbindungspunkte, start_id=next_id)
         relations += part
         next_id += len(part)
@@ -199,7 +206,7 @@ def build_verflechtungsmatrix(zentralitaeten, anbindungspunkte,
         relations += part
         next_id += len(part)
 
-    if include_durchgang:
+    if include_durchgang and anbindungspunkte:
         part = build_durchgangsverkehr_relationen(anbindungspunkte, start_id=next_id)
         relations += part
         next_id += len(part)
