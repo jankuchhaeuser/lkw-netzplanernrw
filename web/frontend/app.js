@@ -193,12 +193,23 @@ function categoryOptionsFor(kind) {
 }
 
 function addPoint(kind, name, category, lon, lat) {
-  const marker = new maplibregl.Marker({ color: CAPTURE_COLORS[kind] })
+  const marker = new maplibregl.Marker({ color: CAPTURE_COLORS[kind], draggable: true })
     .setLngLat([lon, lat])
     .addTo(map);
   const field = categoryFieldFor(kind);
   const point = { name, lon, lat, marker };
   point[field] = category;
+  // Verschieben aendert nur die in-memory Position; eine Neuberechnung
+  // erfolgt erst durch einen expliziten Klick auf "Berechnen" (liest
+  // state.zentralitaeten/anbindungspunkte ohnehin erst zu diesem Zeitpunkt
+  // frisch aus, siehe berechnen-btn-Handler) -- kein renderLists() noetig,
+  // da die Liste nie lon/lat anzeigt.
+  marker.on("dragend", () => {
+    const { lng, lat: neueLat } = marker.getLngLat();
+    point.lon = lng;
+    point.lat = neueLat;
+    setStatus(`${name}: Position aktualisiert.`, "ok");
+  });
   state[kind === "zentralitaet" ? "zentralitaeten" : "anbindungspunkte"].push(point);
   renderLists();
 }
@@ -987,6 +998,7 @@ document.getElementById("punkte-gpkg-export-btn").addEventListener("click", () =
     body: JSON.stringify({
       zentralitaeten: state.zentralitaeten.map((p) => ({ name: p.name, hierarchiestufe: p.hierarchiestufe, lon: p.lon, lat: p.lat })),
       anbindungspunkte: state.anbindungspunkte.map((p) => ({ name: p.name, strassenklasse: p.strassenklasse, lon: p.lon, lat: p.lat })),
+      dateiname: document.getElementById("punkte-gpkg-export-dateiname").value.trim() || null,
     }),
   })
     .then((r) => {
@@ -1038,7 +1050,10 @@ document.getElementById("ergebnisnetze-gpkg-btn").addEventListener("click", () =
   fetch("/api/export/gpkg", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ features: sichtbareFeatures }),
+    body: JSON.stringify({
+      features: sichtbareFeatures,
+      dateiname: document.getElementById("ergebnisnetze-gpkg-dateiname").value.trim() || null,
+    }),
   })
     .then((r) => {
       if (!r.ok) return r.json().then((data) => { throw new Error(data.detail || "Unbekannter Fehler."); });

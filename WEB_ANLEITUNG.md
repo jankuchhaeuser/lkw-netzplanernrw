@@ -42,7 +42,10 @@ Unter "Erfassungsmodus" wählst du **Innergemeindliche Zentralität** oder
 du einen Namen und die Kategorie an (Hierarchiestufe A–D für Zentralitäten,
 Straßenklasse für Anbindungspunkte) und bestätigst mit "Hinzufügen". Punkte
 erscheinen in den Listen darunter und lassen sich dort einzeln über "×"
-wieder entfernen.
+wieder entfernen. Ein erfasster Punkt lässt sich auf der Karte per
+Drag-and-Drop verschieben — die neue Position wird erst beim nächsten Klick
+auf "Berechnen" verwendet, nicht sofort. Die beiden Listen sind
+einklappbar (Klick auf die Überschrift), standardmäßig aufgeklappt.
 
 ## 5. OSM-Netz anzeigen (optional)
 
@@ -151,9 +154,13 @@ sind unabhängig voneinander umschaltbar.
   exportieren (Layer `zentralitaeten`/`anbindungspunkte`, dasselbe Format
   wie die CLI-Eingabe von `core/netzbildung_batch.py`) oder eine solche
   Datei importieren — der Import **ergänzt** die aktuell erfassten Punkte,
-  ersetzt sie nicht.
+  ersetzt sie nicht. Vor dem Export lässt sich optional ein eigener
+  Dateiname eintragen; bleibt das Feld leer, wird wie bisher automatisch
+  benannt (`eingabedaten_<Tag>_<Std-Min>.gpkg`). Unzulässige Zeichen werden
+  automatisch bereinigt, die Endung `.gpkg` bei Bedarf ergänzt.
 - **Ergebnisnetze**: die aktuell auf der Hauptseite angehakten Ergebnisnetze
-  als eine GeoPackage-Datei exportieren.
+  als eine GeoPackage-Datei exportieren — auch hier optional mit eigenem
+  Dateinamen (leer = `lkw_ergebnisnetze.gpkg`).
 - **Auswertung**: Verbindungsbezogen/Netzbezogen je als CSV — enthält immer
   ALLE bislang gebildeten Netzzustände (nicht nur die für die Anzeige
   ausgewählten), im zuletzt in der Auswertung gewählten Modus

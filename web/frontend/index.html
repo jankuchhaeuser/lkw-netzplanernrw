@@ -14,6 +14,8 @@
            border-left: 1px solid #ccc; background: #fafafa; }
   #panel h2 { font-size: 15px; margin: 0 0 4px; }
   #panel h3 { font-size: 13px; margin: 16px 0 4px; }
+  #panel .point-list-details summary { font-size: 13px; margin: 16px 0 4px; cursor: pointer; font-weight: 600; }
+  #panel .point-list-details ul.point-list { margin-top: 4px; }
   .hint { color: #666; font-size: 12px; margin: 0 0 8px; }
   .capture-mode label { display: inline-block; margin-right: 10px; }
   ul.point-list { list-style: none; padding: 0; margin: 0; }
@@ -42,6 +44,7 @@
   .ansicht-nav button { font-size: 12px; padding: 6px 4px; }
   #berechnen-btn { width: 100%; padding: 8px; margin-top: 12px; cursor: pointer; }
   #ergebnisnetze-gpkg-btn { width: 100%; padding: 6px; margin-top: 6px; cursor: pointer; }
+  .auswertung-row input[type="text"] { width: 100%; box-sizing: border-box; margin: 4px 0; padding: 4px; }
   #verflechtungsmatrix-btn { width: 100%; padding: 6px; margin-top: 8px; cursor: pointer; }
   #status { margin-top: 10px; font-size: 12px; white-space: pre-wrap; }
   #status.error { color: #b00; }
@@ -88,11 +91,15 @@
         <label><input type="radio" name="capture-mode" value="anbindungspunkt" /> Anbindungspunkt</label>
       </div>
 
-      <h3>Innergemeindliche Zentralitäten (<span id="zentralitaeten-count">0</span>)</h3>
-      <ul class="point-list" id="zentralitaeten-list"></ul>
+      <details class="point-list-details" open>
+        <summary>Innergemeindliche Zentralitäten (<span id="zentralitaeten-count">0</span>)</summary>
+        <ul class="point-list" id="zentralitaeten-list"></ul>
+      </details>
 
-      <h3>Anbindungspunkte (<span id="anbindungspunkte-count">0</span>)</h3>
-      <ul class="point-list" id="anbindungspunkte-list"></ul>
+      <details class="point-list-details" open>
+        <summary>Anbindungspunkte (<span id="anbindungspunkte-count">0</span>)</summary>
+        <ul class="point-list" id="anbindungspunkte-list"></ul>
+      </details>
 
       <fieldset>
         <legend>OSM-Netz</legend>
@@ -102,11 +109,11 @@
 
       <fieldset>
         <legend>Amtliche Referenzlayer (WFS)</legend>
-        <label><input type="checkbox" id="sevas-toggle" /> SEVAS Lkw-Restriktionen einblenden (nur NRW)</label>
+        <label><input type="checkbox" id="sevas-toggle" /> SEVAS Lkw-Restriktionen (nur NRW)</label>
         <p class="hint" id="sevas-hint"></p>
-        <label><input type="checkbox" id="alkis-toggle" /> ALKIS tatsächliche Nutzung einblenden (nur NRW)</label>
+        <label><input type="checkbox" id="alkis-toggle" /> ALKIS tatsächliche Nutzung (nur NRW)</label>
         <p class="hint" id="alkis-hint"></p>
-        <label><input type="checkbox" id="vg250-gem-toggle" /> Gemeindegrenzen (VG250) einblenden</label>
+        <label><input type="checkbox" id="vg250-gem-toggle" /> Gemeindegrenzen (VG250)</label>
         <p class="hint" id="vg250-gem-hint"></p>
       </fieldset>
 
@@ -205,6 +212,7 @@
       <div class="auswertung-row">
         <strong>Innergemeindliche Zentralitäten &amp; Anbindungspunkte</strong>
         <p class="hint">Export als GeoPackage (Layer "zentralitaeten"/"anbindungspunkte") -- dasselbe Format, das core/netzbildung_batch.py als Eingabe erwartet. Import ergänzt die aktuell erfassten Punkte auf der Hauptseite (ersetzt sie nicht).</p>
+        <label>Dateiname (optional) <input type="text" id="punkte-gpkg-export-dateiname" placeholder="leer = automatisch (eingabedaten_<Tag>_<Std-Min>.gpkg)" /></label>
         <button type="button" id="punkte-gpkg-export-btn">Als GeoPackage exportieren</button>
         <p class="hint" id="punkte-gpkg-export-hint"></p>
         <label>GeoPackage importieren <input type="file" id="punkte-gpkg-import-input" accept=".gpkg" /></label>
@@ -214,6 +222,7 @@
       <div class="auswertung-row">
         <strong>Ergebnisnetze</strong>
         <p class="hint">Exportiert die aktuell auf der Hauptseite angehakten Ergebnisnetze als eine GeoPackage-Datei.</p>
+        <label>Dateiname (optional) <input type="text" id="ergebnisnetze-gpkg-dateiname" placeholder="leer = lkw_ergebnisnetze.gpkg" /></label>
         <button type="button" id="ergebnisnetze-gpkg-btn">Als GeoPackage exportieren</button>
         <p class="hint" id="ergebnisnetze-gpkg-hint"></p>
       </div>

@@ -70,7 +70,9 @@ kein Neuladen.
 ### Hauptseite (`#bedienung-ansicht`)
 - Erfassungsmodus (Innergemeindliche Zentralität / Anbindungspunkt) per
   Kartenklick, Popup-Formular für Name + Kategorie
-  (Hierarchiestufe A–D bzw. Straßenklasse)
+  (Hierarchiestufe A–D bzw. Straßenklasse). Marker lassen sich per
+  Drag-and-Drop verschieben; die Listen darunter sind je in einem
+  aufklappbaren `<details>` untergebracht (Default: aufgeklappt)
 - OSM-Netz-Anzeige (Way-IDs im sichtbaren Ausschnitt, ab Zoom 13, Klick auf
   Kante übernimmt die ID in die Netzanpassung)
 - Amtliche Referenzlayer (WFS): SEVAS Lkw-Restriktionen (nur NRW, rot,
@@ -115,13 +117,16 @@ Alle POST-Endpunkte erwarten/liefern JSON, außer wo vermerkt.
 | `POST /api/segmentierung` | Zerlegt die übergebenen Ergebnisnetz-Features in einzelne OSM-Kanten mit VFS-/Verkehrsart-/Umfeldnutzungs-Attributen |
 | `POST /api/auswertung/verbindungsbezogen` | SAQ-Verteilung je Netzzustand (braucht kein `osm_network.csv`) |
 | `POST /api/auswertung/netzbezogen` | Netz-Kennzahlen je Netzzustand (Länge, Nutzart je ALKIS-Kategorie ohne Friedhof, Einwohner, Unfälle, Luftmessstellen) |
-| `POST /api/export/gpkg` | Ergebnisnetze als GeoPackage (ein Layer `ergebnisnetze`) |
-| `POST /api/export/punkte` | Zentralitäten/Anbindungspunkte als GeoPackage (Layer `zentralitaeten`/`anbindungspunkte`) |
+| `POST /api/export/gpkg` | Ergebnisnetze als GeoPackage (ein Layer `ergebnisnetze`); optionaler freier Dateiname (`dateiname`, serverseitig saniert, siehe Design-Entscheidungen) |
+| `POST /api/export/punkte` | Zentralitäten/Anbindungspunkte als GeoPackage (Layer `zentralitaeten`/`anbindungspunkte`); optionaler freier Dateiname (`dateiname`, wie oben) |
 | `POST /api/import/punkte` (multipart) | Liest eine solche GeoPackage-Datei zurück |
 
-`/api/segmentierung`, `/api/auswertung/*` und `/api/export/gpkg` teilen sich
-das Request-Schema `{"features": [...]}` (rohe GeoJSON-Features aus dem
-Ergebnisnetz-Response von `/api/netzbildung`).
+`/api/segmentierung` und `/api/auswertung/*` teilen sich das Request-Schema
+`{"features": [...]}` (rohe GeoJSON-Features aus dem Ergebnisnetz-Response
+von `/api/netzbildung`). `/api/export/gpkg` nutzt ein eigenes Schema mit
+demselben `features`-Feld plus optionalem `dateiname` (bewusst kein
+gemeinsames Modell mit den anderen dreien mehr, um diesen export-eigenen
+Parameter nicht in unbeteiligte Endpunkte zu tragen).
 
 ## Design-Entscheidungen (nicht aus dem Code allein ersichtlich)
 
@@ -152,6 +157,21 @@ Ergebnisnetz-Response von `/api/netzbildung`).
   `/api/export/gpkg` nutzt dieselbe Spaltenreihenfolge wie der
   GPKG-Default-Output von `netzbildung_batch.py`. Beide Dateien lassen sich
   dadurch auch außerhalb der Web-App weiterverwenden (CLI, QGIS-Plugin).
+- **Freier Exportdateiname wird serverseitig saniert (`_sichere_dateiname()`
+  in `main.py`)**: der Nutzer-String landet sowohl als echter
+  Pfadbestandteil (`Path(tmpdir) / dateiname`) als auch im
+  `Content-Disposition`-Header, daher werden Verzeichnisanteile entfernt,
+  auf Dateisystemen verbotene/steuernde Zeichen ersetzt und die Endung
+  immer auf genau ein `.gpkg` normalisiert (nicht verdoppelt, falls schon
+  vorhanden — ein anderer vorhandener Suffix wie `.txt` wird NICHT
+  entfernt, `.gpkg` wird nur angehängt, um Nutzereingaben nicht ungefragt
+  zu beschneiden). Leere/ungültige Eingabe (nur Punkte/Leerzeichen,
+  `.`/`..`) fällt auf den bisherigen automatischen Namen zurück.
+- **Marker sind verschiebbar (`draggable: true` in `addPoint()`)**: folgt
+  demselben Momentaufnahme-Prinzip wie oben — `dragend` aktualisiert nur
+  `point.lon`/`point.lat` in-place, eine Neuberechnung erfolgt weiterhin
+  ausschließlich durch einen expliziten Klick auf "Berechnen" (liest den
+  Zustand ohnehin erst zu diesem Zeitpunkt frisch aus).
 - **Farbcodes**: Netzzustände (Nullfall/Planfall A–F) nutzen
   `NETZZUSTAND_FARBEN` in `app.js`; die Verflechtungsmatrix-Vorschau nutzt
   stattdessen `VERKEHRSART_FARBEN` (1:1 aus `lkw_netzplanung_dialog.py`

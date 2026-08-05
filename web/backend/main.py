@@ -16,6 +16,7 @@ Start (Entwicklung):
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -512,9 +513,39 @@ ERGEBNIS_GPKG_COLUMNS = [
     "saq_ll_geschw", "saq_umwegfk", "osm_way_ids", "geometry",
 ]
 
+_DATEINAME_VERBOTENE_ZEICHEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def _sichere_dateiname(roh, standard):
+    """Nutzerdefinierter Dateiname fuer GeoPackage-Exporte, oder `standard`
+    bei leerer/ungueltiger Eingabe. Landet sowohl als echter Pfadbestandteil
+    (Path(tmpdir) / dateiname) als auch im Content-Disposition-Header, daher:
+    Verzeichnisanteile entfernt (os.path.basename, nach Normalisierung von
+    Backslashes), verbotene/steuernde Zeichen ersetzt, abschliessende
+    Punkte/Leerzeichen entfernt (unter Windows unzulaessig), und die Endung
+    immer exakt einmal ".gpkg" (Gross-/Kleinschreibung vereinheitlicht,
+    nicht verdoppelt)."""
+    if roh is None or not roh.strip():
+        return standard
+    name = os.path.basename(roh.strip().replace("\\", "/"))
+    name = _DATEINAME_VERBOTENE_ZEICHEN.sub("_", name)
+    name = name.rstrip(" .")
+    if not name or name in (".", ".."):
+        return standard
+    if name.lower().endswith(".gpkg"):
+        name = name[: -len(".gpkg")] + ".gpkg"
+    else:
+        name += ".gpkg"
+    return name
+
+
+class ExportGpkgRequest(BaseModel):
+    features: list[dict]  # rohe GeoJSON-Features aus den aktuell sichtbaren Ergebnisnetzen
+    dateiname: Optional[str] = None
+
 
 @app.post("/api/export/gpkg")
-def export_gpkg(req: SegmentierungRequest):
+def export_gpkg(req: ExportGpkgRequest):
     """Fuehrt die aktuell angehakten Ergebnisnetze (eine Momentaufnahme, wie
     Segmentierung/Auswertung) zu einer einzelnen GeoPackage-Datei zusammen --
     dasselbe Spaltenschema wie der GPKG-Default-Output von
@@ -537,14 +568,15 @@ def export_gpkg(req: SegmentierungRequest):
 
     gdf = gpd.GeoDataFrame(rows, geometry="geometry", crs="EPSG:4326")[ERGEBNIS_GPKG_COLUMNS]
 
+    dateiname = _sichere_dateiname(req.dateiname, "lkw_ergebnisnetze.gpkg")
     tmpdir = tempfile.mkdtemp(prefix="lkw_export_")
-    path = Path(tmpdir) / "lkw_ergebnisnetze.gpkg"
+    path = Path(tmpdir) / dateiname
     gdf.to_file(path, layer="ergebnisnetze", driver="GPKG")
 
     return FileResponse(
         path,
         media_type="application/geopackage+sqlite3",
-        filename="lkw_ergebnisnetze.gpkg",
+        filename=dateiname,
         background=BackgroundTask(shutil.rmtree, tmpdir, ignore_errors=True),
     )
 
@@ -552,6 +584,7 @@ def export_gpkg(req: SegmentierungRequest):
 class PunkteExportRequest(BaseModel):
     zentralitaeten: list[Zentralitaet] = []
     anbindungspunkte: list[Anbindungspunkt] = []
+    dateiname: Optional[str] = None
 
 
 @app.post("/api/export/punkte")
@@ -566,7 +599,8 @@ def export_punkte(req: PunkteExportRequest):
         raise HTTPException(400, "Keine Innergemeindlichen Zentralitäten oder Anbindungspunkte zum Exportieren.")
 
     tmpdir = tempfile.mkdtemp(prefix="lkw_punkte_export_")
-    dateiname = f"eingabedaten_{datetime.now():%d_%H-%M}.gpkg"
+    standard_dateiname = f"eingabedaten_{datetime.now():%d_%H-%M}.gpkg"
+    dateiname = _sichere_dateiname(req.dateiname, standard_dateiname)
     path = Path(tmpdir) / dateiname
 
     if req.zentralitaeten:
