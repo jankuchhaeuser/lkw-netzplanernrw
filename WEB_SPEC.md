@@ -143,6 +143,17 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   `vorgabe_saq_iterationsschritt` auf und legt zwei getrennte Ergebnisnetz-
   Einträge an (`addErgebnis()` je Gruppe) — sonst würde die mitgelieferte
   Nullfall-Route unsichtbar in der Planfall-Farbe mitlaufen.
+- **Gemeinsame Lauf-Nummer statt getrennter `#N`-Zählung**: jeder
+  Berechnen-Klick erhöht `ergebnisLaufCounter` genau einmal
+  (`app.js`); alle daraus entstehenden Ergebnisnetz-Einträge (bei Planfall
+  also Nullfall UND Planfall) bekommen dieselbe `(Lauf N)`-Kennzeichnung
+  im Label, damit ihre Zusammengehörigkeit sichtbar bleibt. Ersetzt eine
+  frühere, pro Netzzustand unabhängige `#2`/`#3`-Zählung
+  (`existingCount` in `addErgebnis()`), die bei gemischten Nullfall-/
+  Planfall-Läufen auseinanderlaufen konnte — z. B. konnte "Nullfall #3"
+  neben "Planfall (Ziel SAQ C) #2" aus demselben Klick stehen, wenn
+  dazwischen ein separater Nullfall-Lauf ohne zugehörigen Planfall
+  gemacht wurde.
 - **Segmentierung: genau ein Ergebnisnetz**: bewusst kein Mehrfach-Select
   mehr (frühere Version summierte alle angehakten Ergebnisnetze) — der Name
   des Ergebnisses ("`<Ergebnisnetz>`\_segmentiert") wäre bei mehreren

@@ -1273,12 +1273,20 @@ function updateErgebnisLayer() {
 }
 
 let ergebnisIdCounter = 0;
+// Ein Zaehler pro Berechnen-Klick (nicht pro Ergebnisnetz-Eintrag) --
+// Nullfall und Planfall aus demselben Planfall-Lauf teilen sich dieselbe
+// Lauf-Nummer, damit ihre Zusammengehoerigkeit am Label ablesbar ist.
+// Ersetzt eine fruehere getrennte "#2/#3"-Zaehlung je Netzzustand, die bei
+// gemischten Nullfall-/Planfall-Laeufen auseinanderlaufen konnte (z. B.
+// "Nullfall #3" neben "Planfall (Ziel SAQ C) #2" aus demselben Klick).
+let ergebnisLaufCounter = 0;
 
-function ergebnisLabelFor(netzzustandKey, netzanpassungRegeln, netzanpassungLabel) {
+function ergebnisLabelFor(netzzustandKey, netzanpassungRegeln, netzanpassungLabel, lauf) {
   let label = netzzustandLabelFor(netzzustandKey);
   if (netzanpassungRegeln && netzanpassungRegeln.length > 0) {
     label += ` – ${netzanpassungLabel || "angepasst"}`;
   }
+  label += ` (Lauf ${lauf})`;
   return label;
 }
 
@@ -1293,21 +1301,17 @@ const auswertungAuswahl = new Set();
 // Netzzustaende) neu bewertet.
 const auswertungBoxRefreshers = [];
 
-function addErgebnis(geojson, baseLabel, netzzustandKey) {
-  // Eindeutige Anzeigenamen: mehrere Laeufe mit demselben Netzzustand (z. B.
-  // zweimal "Nullfall" ohne Netzanpassung) waeren sonst in der Liste nicht
-  // unterscheidbar -- Zahlensuffix ab dem zweiten Vorkommen wie bei Datei-
-  // Duplikaten ("Nullfall", "Nullfall #2", "Nullfall #3", ...).
-  const existingCount = state.ergebnisse.filter((e) => e.baseLabel === baseLabel).length;
-  const label = existingCount === 0 ? baseLabel : `${baseLabel} #${existingCount + 1}`;
-  // Farbvariante nach Netzzustand gezaehlt (nicht nach baseLabel): zwei
-  // Laeufe mit demselben Netzzustand, aber unterschiedlicher Netzanpassung,
-  // waeren sonst trotz unterschiedlicher Bezeichnung farblich nicht zu
-  // unterscheiden.
+function addErgebnis(geojson, label, netzzustandKey) {
+  // label enthaelt bereits die Lauf-Nummer (siehe ergebnisLabelFor()) und
+  // ist dadurch garantiert eindeutig -- keine zusaetzliche "#2"-Zaehlung
+  // mehr noetig.
+  // Farbvariante nach Netzzustand gezaehlt: zwei Laeufe mit demselben
+  // Netzzustand, aber unterschiedlicher Netzanpassung, waeren sonst trotz
+  // unterschiedlicher Bezeichnung farblich nicht zu unterscheiden.
   const gleicherNetzzustand = state.ergebnisse.filter((e) => e.netzzustandKey === netzzustandKey).length;
   const farbe = ergebnisFarbeFuer(netzzustandKey, gleicherNetzzustand);
   const id = ++ergebnisIdCounter;
-  state.ergebnisse.push({ id, label, baseLabel, geojson, visible: true, netzzustandKey, farbe });
+  state.ergebnisse.push({ id, label, geojson, visible: true, netzzustandKey, farbe });
   auswertungAuswahl.add(id);
   renderErgebnisListe();
   renderAuswertungAuswahlListe();
@@ -1715,10 +1719,14 @@ document.getElementById("berechnen-btn").addEventListener("click", async () => {
       if (!gruppen.has(key)) gruppen.set(key, []);
       gruppen.get(key).push(feature);
     }
+    // Eine gemeinsame Lauf-Nummer fuer alle aus diesem Klick entstehenden
+    // Ergebnisnetze (siehe ergebnisLaufCounter oben) -- macht bei Planfall
+    // sichtbar, dass Nullfall und Planfall zusammengehoeren.
+    const lauf = ++ergebnisLaufCounter;
     for (const [netzzustandKey, features] of gruppen) {
       addErgebnis(
         { type: "FeatureCollection", features },
-        ergebnisLabelFor(netzzustandKey, state.netzanpassungRegeln, body.netzanpassung_label),
+        ergebnisLabelFor(netzzustandKey, state.netzanpassungRegeln, body.netzanpassung_label, lauf),
         netzzustandKey,
       );
     }

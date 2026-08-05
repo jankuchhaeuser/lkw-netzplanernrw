@@ -115,8 +115,10 @@ Durchgangsverkehr keine Relationen, Binnenverkehr zwischen mindestens zwei
 Innergemeindlichen Zentralitäten funktioniert aber auch ganz ohne
 Anbindungspunkte. Ein Planfall-Lauf
 legt automatisch ZWEI Einträge in "Ergebnisnetze" an (Nullfall und
-Planfall), da die Methodik beide zum Vergleich mitliefert. Jeder
-Berechnen-Lauf bleibt erhalten; über die Häkchen in der Liste steuerst du,
+Planfall), da die Methodik beide zum Vergleich mitliefert — beide tragen
+dieselbe "(Lauf N)"-Kennzeichnung im Namen, damit erkennbar bleibt, dass
+sie zusammengehören, auch wenn zwischendurch weitere Läufe hinzukommen.
+Jeder Berechnen-Lauf bleibt erhalten; über die Häkchen in der Liste steuerst du,
 welche Ergebnisnetze gerade auf der Karte sichtbar sind. Während der
 Berechnung zeigt ein schmaler Fortschrittsbalken unter dem
 "Berechnen"-Button sowie der Statustext ("Berechne... (3/12)"), wie viele
