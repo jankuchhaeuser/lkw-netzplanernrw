@@ -49,10 +49,19 @@ einklappbar (Klick auf die Überschrift), standardmäßig aufgeklappt.
 
 ## 5. OSM-Netz anzeigen (optional)
 
-Haken bei "OSM-Way-IDs anzeigen" setzen und ausreichend reinzoomen (ab
-Zoomstufe 13): die sichtbaren OSM-Kanten werden mit ihrer Way-ID
-beschriftet. Ein Klick auf eine Kante übernimmt ihre ID direkt in das
-Textfeld der Netzanpassung (Abschnitt 7).
+Haken bei "OSM-Netz und OSM-Way-IDs anzeigen" setzen und ausreichend
+reinzoomen (ab Zoomstufe 13): die sichtbaren OSM-Kanten werden mit ihrer
+Way-ID beschriftet. Ein Klick auf eine Kante übernimmt ihre ID direkt in
+das Textfeld der Netzanpassung (Abschnitt 7).
+
+Oben rechts erscheint dabei die OSM-Netz-Legende mit zwei Haken, "Sensibel"
+und "Unsensibel". Standardmäßig ist das Netz einheitlich grau dargestellt;
+sobald einer der beiden Haken (oder beide) gesetzt ist, verschwindet die
+graue Default-Darstellung und die Kanten werden stattdessen nach ihrer
+Umfeldnutzungs-Sensibilität eingefärbt — bei nur einem gesetzten Haken
+werden zusätzlich nur die Kanten der jeweils gewählten Kategorie angezeigt.
+Per Netzanpassung gesperrte Kanten (Abschnitt 7) bleiben in jedem Modus rot
+hervorgehoben.
 
 ## 6. Amtliche Referenzlayer anzeigen (optional)
 

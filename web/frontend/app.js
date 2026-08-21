@@ -276,7 +276,7 @@ function renderNetzanpassungList() {
     btn.onclick = () => {
       state.netzanpassungRegeln.splice(i, 1);
       renderNetzanpassungList();
-      aktualisiereOsmNetzSperrFarbe();
+      aktualisiereOsmNetzDarstellung();
     };
     li.appendChild(btn);
     list.appendChild(li);
@@ -318,7 +318,7 @@ document.getElementById("netzanpassung-add-btn").addEventListener("click", () =>
     wert: wertErforderlich ? parseFloat(wertRaw) : null,
   });
   renderNetzanpassungList();
-  aktualisiereOsmNetzSperrFarbe();
+  aktualisiereOsmNetzDarstellung();
   document.getElementById("netzanpassung-osm-ids").value = "";
   document.getElementById("netzanpassung-wert").value = "";
   setStatus("", "");
@@ -385,23 +385,57 @@ let osmNetzFetchToken = 0;
 // reserviert (siehe WEB_SPEC.md), eine per Netzanpassung gesperrte Kante ist
 // eine andere Art von "gesperrt" und soll damit nicht verwechselbar sein.
 const OSM_NETZ_GESPERRT_FARBE = "#b71c1c";
+const OSM_NETZ_GRAU = "#888888";
+// ColorBrewer Dark2 (farbenblind-vertraeglich), von allen anderen im Tool
+// verwendeten Farben (Grau, Rot-Varianten, ALKIS-Viridis, Verkehrsart-Blau/
+// Gruen/Violett) klar unterscheidbar.
+const OSM_NETZ_SENSIBEL_FARBE = "#d95f02";
+const OSM_NETZ_UNSENSIBEL_FARBE = "#1b9e77";
+
+// Welche Haken in der OSM-Netz-Legende aktiv sind ("sensibel"/"unsensibel").
+// Leer = Default-Ansicht (einheitlich grau, siehe Anfrage des Nutzers: das
+// Default-Netz soll nur verschwinden, wenn mindestens einer der beiden Haken
+// aktiv ist).
+const osmNetzSensibelAuswahl = new Set();
 
 // Alle OSM-Way-IDs, die aktuell per Netzanpassung-Regel "sperren" gesperrt
 // sind -- ergibt einen MapLibre-Ausdruck statt einer festen Farbe, damit die
 // Linien direkt (ohne Refetch) rot werden/bleiben, solange die Regel besteht.
+// Sperr-Hervorhebung hat in jedem Modus (Default-Grau wie Sensibel-Filter)
+// Vorrang vor der Sensibel-Einfaerbung.
 function osmNetzLinienFarbeAusdruck() {
   const gesperrt = new Set();
   state.netzanpassungRegeln.forEach((regel) => {
     if (regel.aktion === "sperren") regel.osm_ids.forEach((id) => gesperrt.add(id));
   });
-  if (gesperrt.size === 0) return "#888888";
-  return ["case", ["in", ["get", "osm_id"], ["literal", [...gesperrt]]], OSM_NETZ_GESPERRT_FARBE, "#888888"];
+  const gesperrtBedingung = gesperrt.size > 0
+    ? ["in", ["get", "osm_id"], ["literal", [...gesperrt]]]
+    : null;
+
+  let basisFarbe = OSM_NETZ_GRAU;
+  if (osmNetzSensibelAuswahl.size > 0) {
+    basisFarbe = ["case", ["==", ["get", "angebaut_sensibel"], true], OSM_NETZ_SENSIBEL_FARBE, OSM_NETZ_UNSENSIBEL_FARBE];
+  }
+  if (!gesperrtBedingung) return basisFarbe;
+  return ["case", gesperrtBedingung, OSM_NETZ_GESPERRT_FARBE, basisFarbe];
 }
 
-function aktualisiereOsmNetzSperrFarbe() {
-  if (map.getLayer(OSM_NETZ_LINE_LAYER_ID)) {
-    map.setPaintProperty(OSM_NETZ_LINE_LAYER_ID, "line-color", osmNetzLinienFarbeAusdruck());
-  }
+// null = kein Filter (alles anzeigen) -- Default-Ansicht oder beide Haken
+// gleichzeitig aktiv. Genau ein Haken aktiv -> nur die passende Kategorie.
+function osmNetzSensibelFilterAusdruck() {
+  const hatSensibel = osmNetzSensibelAuswahl.has("sensibel");
+  const hatUnsensibel = osmNetzSensibelAuswahl.has("unsensibel");
+  if (hatSensibel === hatUnsensibel) return null;
+  return ["==", ["get", "angebaut_sensibel"], hatSensibel];
+}
+
+function aktualisiereOsmNetzDarstellung() {
+  if (!map.getLayer(OSM_NETZ_LINE_LAYER_ID)) return;
+  const farbe = osmNetzLinienFarbeAusdruck();
+  const filter = osmNetzSensibelFilterAusdruck();
+  map.setPaintProperty(OSM_NETZ_LINE_LAYER_ID, "line-color", farbe);
+  map.setFilter(OSM_NETZ_LINE_LAYER_ID, filter);
+  map.setFilter(OSM_NETZ_LABEL_LAYER_ID, filter);
 }
 
 function ensureOsmNetzLayer() {
@@ -458,6 +492,7 @@ function updateOsmNetz() {
   const enabled = document.getElementById("osm-netz-toggle").checked;
 
   ensureOsmNetzLayer();
+  document.getElementById("osm-netz-legende").style.display = enabled ? "block" : "none";
 
   if (!enabled) {
     map.setLayoutProperty(OSM_NETZ_LINE_LAYER_ID, "visibility", "none");
@@ -508,6 +543,26 @@ function updateOsmNetzDebounced() {
 
 document.getElementById("osm-netz-toggle").addEventListener("change", updateOsmNetz);
 map.on("moveend", updateOsmNetzDebounced);
+
+// Statisch (nur die 2 Kategorien Sensibel/Unsensibel), daher einmalig
+// aufgebaut. Beide Haken starten unmarkiert -- Default ist das einheitlich
+// graue Netz, siehe osmNetzSensibelAuswahl oben.
+document.getElementById("osm-netz-legende-eintraege").innerHTML = [
+  ["sensibel", "Sensibel", OSM_NETZ_SENSIBEL_FARBE],
+  ["unsensibel", "Unsensibel", OSM_NETZ_UNSENSIBEL_FARBE],
+].map(([wert, name, farbe]) => `
+    <label class="legende-eintrag">
+      <input type="checkbox" data-sensibel="${wert}" />
+      <span class="legende-swatch" style="background:${farbe}"></span>${escapeHtml(name)}
+    </label>`)
+  .join("");
+document.getElementById("osm-netz-legende-eintraege").addEventListener("change", (e) => {
+  const wert = e.target.dataset.sensibel;
+  if (!wert) return;
+  if (e.target.checked) osmNetzSensibelAuswahl.add(wert);
+  else osmNetzSensibelAuswahl.delete(wert);
+  aktualisiereOsmNetzDarstellung();
+});
 
 function ensureSevasLayer() {
   if (map.getLayer(SEVAS_LAYER_ID)) return;

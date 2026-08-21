@@ -335,6 +335,14 @@ def osm_netz(min_lon: float, min_lat: float, max_lon: float, max_lat: float):
         subset = subset.iloc[:OSM_NETWORK_MAX_FEATURES]
 
     geojson = json.loads(subset.to_json())
+    # angebaut_sensibel kommt aus der CSV als beliebige Roh-String-Schreibweise
+    # (siehe _WAHR_WERTE) -- fuers Frontend (Sensibel/Unsensibel-Filter der
+    # OSM-Netz-Legende) einmalig hier zu einem echten JSON-Boolean normalisiert,
+    # statt _ist_wahr()-Logik in JS zu duplizieren.
+    for feature in geojson.get("features", []):
+        props = feature.get("properties") or {}
+        if "angebaut_sensibel" in props:
+            props["angebaut_sensibel"] = _ist_wahr(props["angebaut_sensibel"])
     geojson["truncated"] = truncated
     return JSONResponse(geojson)
 

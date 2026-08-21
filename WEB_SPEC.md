@@ -74,7 +74,11 @@ kein Neuladen.
   Drag-and-Drop verschieben; die Listen darunter sind je in einem
   aufklappbaren `<details>` untergebracht (Default: aufgeklappt)
 - OSM-Netz-Anzeige (Way-IDs im sichtbaren Ausschnitt, ab Zoom 13, Klick auf
-  Kante übernimmt die ID in die Netzanpassung)
+  Kante übernimmt die ID in die Netzanpassung), Default einheitlich grau;
+  eigene Legende oben rechts mit Haken für "Sensibel"/"Unsensibel"
+  (`angebaut_sensibel`) — sobald einer der beiden aktiv ist, wird das
+  graue Default-Netz durch eine Einfärbung nach dieser Kategorie ersetzt
+  (siehe Design-Entscheidungen unten)
 - Amtliche Referenzlayer (WFS): SEVAS Lkw-Restriktionen (nur NRW, rot,
   Hover zeigt VZ-Typ/Wert/Bezeichnung), ALKIS tatsächliche Nutzung (nur
   NRW, eingefärbt nach Nutzungsart, mit aufklappbarer Legende unten links)
@@ -108,7 +112,7 @@ Alle POST-Endpunkte erwarten/liefern JSON, außer wo vermerkt.
 | Endpunkt | Zweck |
 |---|---|
 | `GET /api/config` | Erlaubte Werte (Hierarchiestufen, Straßenklassen, SAQ-Optionen, Netzanpassungs-Aktionen) |
-| `GET /api/osm_netz` | OSM-Kanten im Kartenausschnitt (Bounding Box als Query-Parameter), gedeckelt auf `OSM_NETWORK_MAX_FEATURES=5000` |
+| `GET /api/osm_netz` | OSM-Kanten im Kartenausschnitt (Bounding Box als Query-Parameter), gedeckelt auf `OSM_NETWORK_MAX_FEATURES=5000`; Feature-Property `angebaut_sensibel` als echtes JSON-Boolean normalisiert (serverseitig via `_ist_wahr()`, statt die Roh-String-Schreibweise durchzureichen) |
 | `GET /api/sevas_wfs` | SEVAS-Lkw-Restriktionssegmente im Kartenausschnitt, Proxy gegen den amtlichen WFS (sevas.nrw.de), gedeckelt auf `SEVAS_MAX_FEATURES=3000` |
 | `GET /api/alkis_wfs` | ALKIS-Nutzungsflächen (6 sensible Nutzungsarten, siehe `ALKIS_NUTZARTEN`) im Kartenausschnitt, Proxy gegen den amtlichen WFS (wfs.nrw.de), gedeckelt auf `ALKIS_MAX_FEATURES=3000` |
 | `GET /api/vg250_gem_wfs` | Gemeindegrenzen (VG250, bundesweit) im Kartenausschnitt, Proxy gegen den WFS des BKG (geodatenzentrum.de), gedeckelt auf `VG250_GEM_MAX_FEATURES=2000` |
@@ -278,3 +282,19 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   gemeldet werden (Statuscode 200 ist schon committet) und wird stattdessen
   zu einem `error`-Event im Stream; das Frontend prüft explizit auf
   `type === "error"` statt sich auf einen Non-200-Status zu verlassen.
+- **OSM-Netz-Legende (Sensibel/Unsensibel) statt reiner Grau-Darstellung**:
+  analog zur ALKIS-Legende (per-Kategorie-Checkbox, `<details>`), aber mit
+  bewusst anderem Default-Verhalten: ALKIS zeigt initial alle Kategorien
+  eingefärbt, das OSM-Netz dagegen initial einheitlich grau
+  (`OSM_NETZ_GRAU`) und schaltet erst auf die Sensibel-/Unsensibel-
+  Einfärbung (`osmNetzSensibelAuswahl` in `app.js`) um, sobald mindestens
+  einer der beiden Haken aktiv ist — auf Nutzerwunsch, damit das
+  unauffällige Default-Netzbild nicht durch eine ungefragt aktive
+  Kategorisierung ersetzt wird. Beide Haken gleichzeitig aktiv zeigt beide
+  Kategorien eingefärbt (kein Filter), genau ein Haken filtert auf die
+  jeweils andere Kategorie aus. Die per Netzanpassung gesperrten Kanten
+  (`OSM_NETZ_GESPERRT_FARBE`) haben in jedem Modus Vorrang vor der
+  Sensibel-Einfärbung (verschachtelter `case`-Ausdruck). Farben aus
+  ColorBrewer Dark2 (`#d95f02`/`#1b9e77`), bewusst verschieden von allen
+  anderen im Tool verwendeten Farben (Grau, Rot-Varianten, ALKIS-Viridis,
+  Verkehrsart-Blau/Grün/Violett).
