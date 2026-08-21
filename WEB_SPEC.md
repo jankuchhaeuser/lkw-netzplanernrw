@@ -291,12 +291,16 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   (grau, `OSM_NETZ_GRAU`), die per Default aktiv ist, damit der
   ursprüngliche Ausgangszustand (einheitlich graues Netz) erhalten bleibt.
   „Gesamtes Netz" beeinflusst nur den *Filter* (`osmNetzSensibelFilterAusdruck()`
-  in `app.js`), nicht die Farbe: eine sensible/unsensible Kante bekommt ihre
-  Kategoriefarbe, sobald der jeweilige Haken zusätzlich aktiv ist — z. B.
-  hebt „Gesamtes Netz" + „Sensibel" die sensiblen Kanten farblich aus dem
-  grauen Gesamtnetz hervor, statt es zu ersetzen. „Sensibel" + „Unsensibel"
+  in `app.js`), nicht direkt die Farbe -- die Farbformel selbst wuerde eine
+  sensible/unsensible Kante schon einfaerben, sobald der jeweilige Haken
+  aktiv ist, auch neben „Gesamtes Netz". Der Change-Handler der Legende
+  schliesst „Gesamtes Netz" aber aktiv aus, sobald „Sensibel" oder
+  „Unsensibel" angehakt wird (beide Richtungen: Checkbox UND Set), auf
+  Nutzerwunsch, damit auf einen Blick klar bleibt, ob gerade gefiltert oder
+  das komplette Netz gezeigt wird -- die Kombination „Gesamt“+„Sensibel“ ist
+  dadurch über die UI nicht mehr erreichbar. „Sensibel" + „Unsensibel"
   (ohne „Gesamtes Netz") deckt ebenfalls das komplette Netz ab (kein
-  Filter), nur vollständig kategorisiert eingefärbt statt teilweise grau.
+  Filter), nur vollständig kategorisiert eingefärbt statt grau.
   Die per Netzanpassung gesperrten Kanten (`OSM_NETZ_GESPERRT_FARBE`) haben
   in jedem Modus Vorrang vor der Sensibel-Einfärbung (verschachtelter
   `case`-Ausdruck). Farben aus ColorBrewer Dark2 (`#d95f02`/`#1b9e77`),

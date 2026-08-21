@@ -55,15 +55,14 @@ Way-ID beschriftet. Ein Klick auf eine Kante übernimmt ihre ID direkt in
 das Textfeld der Netzanpassung (Abschnitt 7).
 
 Unten links (oberhalb der ALKIS-Legende) erscheint dabei die
-OSM-Netz-Legende mit drei unabhängigen Haken: "Gesamtes Netz" (grau,
-standardmäßig gesetzt), "Sensibel" und "Unsensibel". Jeder Haken schaltet
-seine Kategorie unabhängig ein/aus — sind alle drei abgewählt, wird nichts
-angezeigt. "Gesamtes Netz" allein zeigt das komplette Netz einheitlich
-grau; kommt zusätzlich "Sensibel" oder "Unsensibel" dazu, werden die
-Kanten dieser Kategorie farblich aus dem grauen Netz hervorgehoben statt
-es zu ersetzen. Ohne "Gesamtes Netz" zeigen "Sensibel"/"Unsensibel" nur
-die jeweils gewählte(n) Kategorie(n) an. Per Netzanpassung gesperrte
-Kanten (Abschnitt 7) bleiben in jedem Modus rot hervorgehoben.
+OSM-Netz-Legende mit drei Haken: "Gesamtes Netz" (grau, standardmäßig
+gesetzt), "Sensibel" und "Unsensibel". Sobald "Sensibel" oder "Unsensibel"
+gesetzt wird, verschwindet der Haken bei "Gesamtes Netz" automatisch;
+"Sensibel"/"Unsensibel" zeigen dann nur die jeweils gewählte(n)
+Kategorie(n) an (beide zusammen zeigen das komplette Netz vollständig
+eingefärbt). Sind alle drei Haken abgewählt, wird nichts angezeigt. Per
+Netzanpassung gesperrte Kanten (Abschnitt 7) bleiben in jedem Modus rot
+hervorgehoben.
 
 ## 6. Amtliche Referenzlayer anzeigen (optional)
 
