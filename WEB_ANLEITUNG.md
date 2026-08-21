@@ -33,9 +33,21 @@ Oben im Panel wechselst du zwischen **Hauptseite**, **Auswertung** und
 **Import & Export** — alle drei greifen auf denselben, im Browser gehaltenen
 Stand zu (Punkte, Ergebnisnetze). Ein Neuladen der Seite verwirft diesen
 Stand — nutze dafür den GeoPackage-Export unter "Import & Export"
-(Abschnitt 11).
+(Abschnitt 12).
 
-## 4. Punkte erfassen (Hauptseite)
+## 4. Adresse suchen
+
+Über der Karte im Suchfeld ("Adresse oder Straße suchen…") einen Straßen-
+oder Ortsnamen eintippen — nach kurzer Pause erscheinen Vorschläge von
+OpenStreetMap Nominatim (mit Schwerpunkt auf NRW). Mit den Pfeiltasten
+durch die Vorschläge navigieren oder direkt eine Zeile anklicken, Enter
+bestätigt die markierte (oder erste) Zeile. Die Karte springt danach
+passend gerahmt zur gewählten Adresse, ein kleiner Marker zeigt die genaue
+Position. Der Marker ist nur eine Orientierungshilfe — er wird nicht als
+Zentralität/Anbindungspunkt erfasst und verschwindet bei der nächsten Suche
+oder wenn das Suchfeld geleert wird.
+
+## 5. Punkte erfassen (Hauptseite)
 
 Unter "Erfassungsmodus" wählst du **Innergemeindliche Zentralität** oder
 **Anbindungspunkt** und klickst auf die Karte. Im aufklappenden Popup gibst
@@ -47,12 +59,12 @@ Drag-and-Drop verschieben — die neue Position wird erst beim nächsten Klick
 auf "Berechnen" verwendet, nicht sofort. Die beiden Listen sind
 einklappbar (Klick auf die Überschrift), standardmäßig aufgeklappt.
 
-## 5. OSM-Netz anzeigen (optional)
+## 6. OSM-Netz anzeigen (optional)
 
 Haken bei "OSM-Netz und OSM-Way-IDs anzeigen" setzen und ausreichend
 reinzoomen (ab Zoomstufe 13): die sichtbaren OSM-Kanten werden mit ihrer
 Way-ID beschriftet. Ein Klick auf eine Kante übernimmt ihre ID direkt in
-das Textfeld der Netzanpassung (Abschnitt 7).
+das Textfeld der Netzanpassung (Abschnitt 8).
 
 Unten links (oberhalb der ALKIS-Legende) erscheint dabei die
 OSM-Netz-Legende mit drei Haken: "Gesamtes Netz" (grau, standardmäßig
@@ -63,10 +75,10 @@ Netz" automatisch, und umgekehrt schaltet erneutes Anklicken von "Gesamtes
 Netz" beide Kategorien wieder ab. "Sensibel"/"Unsensibel" zeigen jeweils
 nur ihre gewählte(n) Kategorie(n) an (beide zusammen zeigen das komplette
 Netz vollständig eingefärbt). Sind alle drei Haken abgewählt, wird nichts
-angezeigt. Per Netzanpassung gesperrte Kanten (Abschnitt 7) bleiben in
+angezeigt. Per Netzanpassung gesperrte Kanten (Abschnitt 8) bleiben in
 jedem Modus rot hervorgehoben.
 
-## 6. Amtliche Referenzlayer anzeigen (optional)
+## 7. Amtliche Referenzlayer anzeigen (optional)
 
 Drei Haken unter "Amtliche Referenzlayer (WFS)":
 
@@ -76,7 +88,7 @@ Drei Haken unter "Amtliche Referenzlayer (WFS)":
   Bezeichnung (Straße) in einem Tooltip.
 - **ALKIS tatsächliche Nutzung** (nur NRW, analog zum Plugin): die sechs
   Nutzungsarten, die auch in die Berechnung von `angebaut_sensibel`
-  eingehen (siehe Netzsegmentierung, Abschnitt 9), als eingefärbte Flächen.
+  eingehen (siehe Netzsegmentierung, Abschnitt 10), als eingefärbte Flächen.
   Eine aufklappbare Legende dazu erscheint unten links auf der Karte,
   sobald der Haken aktiv ist — jede Nutzungsart lässt sich dort einzeln
   über ihre Checkbox ein-/ausblenden. Quellenverweis
@@ -98,7 +110,7 @@ praktikabel. Beim Herumschwenken/Zoomen wird bei aktiviertem Haken
 automatisch nachgeladen; ist der Ausschnitt zu groß, wird die Anzahl
 gedeckelt und ein entsprechender Hinweis eingeblendet.
 
-## 7. Netzanpassung (optional)
+## 8. Netzanpassung (optional)
 
 Einzelne OSM-Kanten für den nächsten Berechnen-Lauf sperren, in der
 Geschwindigkeit begrenzen oder in der Priorität ändern: Way-IDs
@@ -109,7 +121,7 @@ Kanten werden im OSM-Netz (sofern eingeblendet) rot markiert, solange die
 Regel besteht — verschwindet wieder, sobald die Regel über "×" entfernt
 wird.
 
-## 8. Verflechtungsmatrix-Vorschau (optional)
+## 9. Verflechtungsmatrix-Vorschau (optional)
 
 Vor der eigentlichen Berechnung zeigt "Verflechtungsmatrix anzeigen" die
 abgeleiteten Relationen als gestrichelte Luftlinien auf der Karte —
@@ -118,7 +130,7 @@ Durchgangsverkehr violett). Nützlich, um vor einer (potenziell langen)
 Berechnung zu prüfen, ob die Verflechtungsmatrix plausibel aussieht. Braucht
 keinen GraphHopper-Server.
 
-## 9. Berechnen
+## 10. Berechnen
 
 Unter "Berechnung" **Nullfall** oder **Planfall** (mit Ziel-SAQ) wählen,
 gewünschte Verkehrsarten ankreuzen, "Berechnen" klicken. Anbindungspunkte
@@ -148,7 +160,7 @@ schwarz hervor und öffnet ein Popup mit allen Attributen (Nutzart,
 Einwohner, Lärmpunkte, Lkw-Unfälle, Luftmessstellen). Braucht
 `osm_network.csv`.
 
-## 10. Auswertung
+## 11. Auswertung
 
 In der Ansicht "Auswertung" wählst du zunächst unter "Netzzustände für die
 Auswertung", welche Ergebnisnetze in die Auswertung einfließen sollen —
@@ -165,7 +177,7 @@ spätere Änderung der Netzzustand-Auswahl aktualisiert die Anzeige NICHT
 automatisch, dafür erneut klicken. Tabelle/Diagramm und Absolut/Relativ %
 sind unabhängig voneinander umschaltbar.
 
-## 11. Import & Export
+## 12. Import & Export
 
 - **Innergemeindliche Zentralitäten & Anbindungspunkte**: als GeoPackage
   exportieren (Layer `zentralitaeten`/`anbindungspunkte`, dasselbe Format
@@ -183,7 +195,7 @@ sind unabhängig voneinander umschaltbar.
   ausgewählten), im zuletzt in der Auswertung gewählten Modus
   (Absolut/Relativ %).
 
-## 12. Quellenangabe
+## 13. Quellenangabe
 
 Unten rechts im Fenster: ein kleiner "ⓘ"-Button, der Autor, Fördergeber und
 Zitierweise der methodischen Grundlage anzeigt.

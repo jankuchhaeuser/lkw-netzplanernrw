@@ -117,6 +117,7 @@ Alle POST-Endpunkte erwarten/liefern JSON, außer wo vermerkt.
 | `GET /api/sevas_wfs` | SEVAS-Lkw-Restriktionssegmente im Kartenausschnitt, Proxy gegen den amtlichen WFS (sevas.nrw.de), gedeckelt auf `SEVAS_MAX_FEATURES=3000` |
 | `GET /api/alkis_wfs` | ALKIS-Nutzungsflächen (6 sensible Nutzungsarten, siehe `ALKIS_NUTZARTEN`) im Kartenausschnitt, Proxy gegen den amtlichen WFS (wfs.nrw.de), gedeckelt auf `ALKIS_MAX_FEATURES=3000` |
 | `GET /api/vg250_gem_wfs` | Gemeindegrenzen (VG250, bundesweit) im Kartenausschnitt, Proxy gegen den WFS des BKG (geodatenzentrum.de), gedeckelt auf `VG250_GEM_MAX_FEATURES=2000` |
+| `GET /api/geocode` | Adress-/Straßensuche (Query-Parameter `q`), Proxy gegen den öffentlichen Nominatim-Dienst (OSM Foundation), NRW-Bias über `viewbox`, gedeckelt auf `NOMINATIM_MAX_RESULTS=5`, serverseitig auf max. 1 Anfrage/Sekunde gedrosselt (siehe Design-Entscheidungen) |
 | `POST /api/netzbildung` | Nullfall-/Planfall-Berechnung über die volle Verflechtungsmatrix (Subprozess, siehe oben). Antwort ist ein NDJSON-Stream (`application/x-ndjson`, eine Zeile pro Event) statt eines einzelnen JSON-Objekts: `{"type":"progress","current":..,"total":..}` während der Berechnung, zum Schluss genau `{"type":"result","geojson":{...}}` oder bei einem Subprozess-Fehler `{"type":"error","detail":"..."}` (siehe Design-Entscheidungen) |
 | `POST /api/verflechtungsmatrix` | Luftlinien-Vorschau der Relationen vor der Umlegung (Direktimport, kein GraphHopper nötig) |
 | `POST /api/segmentierung` | Zerlegt die übergebenen Ergebnisnetz-Features in einzelne OSM-Kanten mit VFS-/Verkehrsart-/Umfeldnutzungs-Attributen |
@@ -311,3 +312,31 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   bewusst unten links positioniert (oberhalb der ALKIS-Legende, mit festem
   Abstand statt dynamischer Kollisionsvermeidung — reicht für den
   Normalfall, da die ALKIS-Legende standardmäßig eingeklappt ist).
+- **Adresssuche über einen Backend-Proxy statt direkt vom Browser
+  (`/api/geocode`)**: Nominatims Nutzungsrichtlinie verlangt einen
+  aussagekräftigen `User-Agent` je Anfrage; Browser ignorieren/überschreiben
+  einen von JS gesetzten `User-Agent`-Header aus Sicherheitsgründen, ein
+  Client-seitiger `fetch()` kann die Vorgabe technisch also gar nicht
+  erfüllen. Bewusst **kein** `email`-Parameter mit der Adresse des
+  Nutzers (von Nominatim als Alternative zur Identifikation akzeptiert) —
+  stattdessen identifiziert ein beschreibender `User-Agent` mit Verweis auf
+  das öffentliche Repo (`NOMINATIM_USER_AGENT` in `main.py`), ohne eine
+  private Adresse an einen Drittanbieter zu übertragen.
+- **Serverseitige 1/s-Drosselung zusätzlich zum Frontend-Debounce**:
+  Nominatims Richtlinie verlangt max. 1 Anfrage/Sekunde. Das
+  300ms-Debounce im Frontend allein garantiert das nicht (schnelles
+  Tippen, mehrere Tabs gegen dieselbe Backend-Instanz), daher zusätzlich
+  ein modul-globaler Zeitstempel (`_nominatim_throttle()` in `main.py`),
+  der den anfragenden Thread notfalls per `time.sleep()` anhält — unbedenklich
+  blockierend, da FastAPI sync `def`-Routen ohnehin in einem Threadpool
+  ausführt. Ein leerer `q`-Parameter bricht vor der Drosselung ab (billiger
+  Schutz gegen Debounce-Randfälle, liefert sofort `[]`).
+- **`fitBounds` statt festem `flyTo`-Zoom bei der Adresssuche**: die Karte
+  wird auf die von Nominatim mitgelieferte `boundingbox` gerahmt
+  (`map.fitBounds(..., { padding: 40, maxZoom: 17 })`), damit ein
+  Stadt-Treffer sinnvoll weiter herauszoomt als ein Hausnummer-Treffer,
+  statt bei jedem Treffer auf denselben festen Zoomlevel zu springen. Der
+  temporäre Auswahl-Marker nutzt eine eigene, sonst ungenutzte Farbe
+  (`SUCHE_MARKER_FARBE = "#e7298a"` in `app.js`) — Schwarz war bereits an
+  die Segmentierungs-Kanten-Hervorhebung vergeben, alle anderen
+  Akzentfarben an konkrete Datenkategorien.

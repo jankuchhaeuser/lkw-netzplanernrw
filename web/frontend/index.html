@@ -76,6 +76,16 @@
   #osm-netz-legende .diagramm-legende { flex-direction: column; gap: 4px; margin: 4px 0 6px; }
   #osm-netz-legende .legende-eintrag { cursor: pointer; }
   #osm-netz-legende .legende-eintrag input { margin: 0; }
+  .suche-box { position: relative; margin-top: 8px; }
+  #suche-input { width: 100%; box-sizing: border-box; padding: 6px; font-size: 13px; }
+  .suche-dropdown { position: absolute; top: 100%; left: 0; right: 0; z-index: 30;
+    list-style: none; margin: 2px 0 0; padding: 0; max-height: 220px; overflow-y: auto;
+    background: #fff; border: 1px solid #ccc; border-radius: 4px; box-shadow: 0 2px 6px rgba(0,0,0,0.15); }
+  .suche-dropdown li { padding: 6px 8px; font-size: 12px; cursor: pointer; border-bottom: 1px solid #eee; }
+  .suche-dropdown li:last-child { border-bottom: none; }
+  .suche-dropdown li:hover, .suche-dropdown li.suche-highlighted { background: #eef4fb; }
+  .suche-dropdown li.suche-leer { color: #888; font-style: italic; cursor: default; }
+  .suche-dropdown li.suche-leer:hover { background: none; }
 </style>
 </head>
 <body>
@@ -89,6 +99,11 @@
         <button type="button" id="nav-auswertung-btn">Auswertung</button>
         <button type="button" id="nav-export-btn">Import &amp; Export</button>
       </div>
+      <div class="suche-box">
+        <input type="text" id="suche-input" placeholder="Adresse oder Straße suchen…" autocomplete="off" />
+        <ul id="suche-ergebnisse" class="suche-dropdown" hidden></ul>
+      </div>
+      <p class="hint">Suche via OpenStreetMap Nominatim</p>
     </div>
 
     <div id="bedienung-ansicht">

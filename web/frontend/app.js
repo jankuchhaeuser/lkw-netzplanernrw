@@ -592,6 +592,130 @@ document.getElementById("osm-netz-legende-eintraege").addEventListener("change",
   aktualisiereOsmNetzDarstellung();
 });
 
+// Adresssuche (Nominatim-Style) ueber der Karte, ansichtsuebergreifend.
+// Eigene, sonst ungenutzte Farbe fuer den temporaeren Auswahl-Marker --
+// alle anderen Akzentfarben sind bereits an konkrete Datenkategorien
+// gebunden (CAPTURE_COLORS, VERKEHRSART_FARBEN, OSM_NETZ_*) oder, wie
+// Schwarz, an die Segmentierungs-Kanten-Hervorhebung. Der Suchmarker ist
+// keine erfasste Kategorie, sondern nur eine Orientierungshilfe.
+const SUCHE_MARKER_FARBE = "#e7298a";
+let sucheFetchToken = 0;
+let sucheDebounceTimer = null;
+let sucheErgebnisse = [];
+let sucheHighlightIndex = -1;
+let sucheMarker = null;
+
+const sucheInput = document.getElementById("suche-input");
+const sucheDropdown = document.getElementById("suche-ergebnisse");
+
+function entferneSucheMarker() {
+  if (sucheMarker) {
+    sucheMarker.remove();
+    sucheMarker = null;
+  }
+}
+
+function schliesseSucheDropdown() {
+  sucheDropdown.hidden = true;
+  sucheDropdown.innerHTML = "";
+  sucheErgebnisse = [];
+  sucheHighlightIndex = -1;
+}
+
+function renderSucheDropdown() {
+  if (sucheErgebnisse.length === 0) {
+    sucheDropdown.innerHTML = '<li class="suche-leer">Keine Treffer</li>';
+    sucheDropdown.hidden = false;
+    return;
+  }
+  sucheDropdown.innerHTML = sucheErgebnisse
+    .map((ergebnis, index) => `<li data-index="${index}" class="${index === sucheHighlightIndex ? "suche-highlighted" : ""}">${ergebnis.display_name}</li>`)
+    .join("");
+  sucheDropdown.hidden = false;
+}
+
+async function fuehreSucheAus(query) {
+  const token = ++sucheFetchToken;
+  try {
+    const resp = await fetch(`/api/geocode?q=${encodeURIComponent(query)}`);
+    if (token !== sucheFetchToken) return; // veraltete Antwort, Eingabe hat sich schon geaendert
+    if (!resp.ok) {
+      schliesseSucheDropdown();
+      return;
+    }
+    sucheErgebnisse = await resp.json();
+    sucheHighlightIndex = -1;
+    renderSucheDropdown();
+  } catch (err) {
+    if (token === sucheFetchToken) schliesseSucheDropdown();
+  }
+}
+
+function sucheDebounced() {
+  const query = sucheInput.value.trim();
+  clearTimeout(sucheDebounceTimer);
+  if (!query) {
+    schliesseSucheDropdown();
+    return;
+  }
+  sucheDebounceTimer = setTimeout(() => fuehreSucheAus(query), 300);
+}
+
+function waehleSucheErgebnis(ergebnis) {
+  const [south, north, west, east] = ergebnis.boundingbox.map(parseFloat);
+  map.fitBounds([[west, south], [east, north]], { padding: 40, maxZoom: 17 });
+  entferneSucheMarker();
+  sucheMarker = new maplibregl.Marker({ color: SUCHE_MARKER_FARBE })
+    .setLngLat([parseFloat(ergebnis.lon), parseFloat(ergebnis.lat)])
+    .addTo(map);
+  sucheInput.value = ergebnis.display_name;
+  schliesseSucheDropdown();
+}
+
+sucheInput.addEventListener("input", () => {
+  if (!sucheInput.value.trim()) entferneSucheMarker();
+  sucheDebounced();
+});
+
+sucheInput.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown") {
+    e.preventDefault();
+    if (sucheErgebnisse.length === 0) return;
+    sucheHighlightIndex = (sucheHighlightIndex + 1) % sucheErgebnisse.length;
+    renderSucheDropdown();
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    if (sucheErgebnisse.length === 0) return;
+    sucheHighlightIndex = (sucheHighlightIndex - 1 + sucheErgebnisse.length) % sucheErgebnisse.length;
+    renderSucheDropdown();
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    if (sucheDropdown.hidden) {
+      const query = sucheInput.value.trim();
+      if (query) {
+        clearTimeout(sucheDebounceTimer);
+        fuehreSucheAus(query);
+      }
+      return;
+    }
+    if (sucheErgebnisse.length === 0) return;
+    const index = sucheHighlightIndex >= 0 ? sucheHighlightIndex : 0;
+    waehleSucheErgebnis(sucheErgebnisse[index]);
+  } else if (e.key === "Escape") {
+    schliesseSucheDropdown();
+  }
+});
+
+sucheDropdown.addEventListener("click", (e) => {
+  const li = e.target.closest("li[data-index]");
+  if (!li) return;
+  waehleSucheErgebnis(sucheErgebnisse[Number(li.dataset.index)]);
+});
+
+sucheInput.addEventListener("blur", () => {
+  setTimeout(schliesseSucheDropdown, 150);
+});
+
 function ensureSevasLayer() {
   if (map.getLayer(SEVAS_LAYER_ID)) return;
   map.addSource(SEVAS_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });

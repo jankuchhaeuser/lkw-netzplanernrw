@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -415,6 +416,83 @@ def vg250_gem_wfs(min_lon: float, min_lat: float, max_lon: float, max_lat: float
         feature["properties"] = {"gen": props.get("gen"), "bez": props.get("bez")}
     geojson["truncated"] = truncated
     return JSONResponse(geojson)
+
+
+# Adresssuche ueber den oeffentlichen Nominatim-Dienst (OpenStreetMap
+# Foundation). Serverseitig statt direkt vom Browser aus, weil Nominatims
+# Nutzungsrichtlinie einen aussagekraeftigen User-Agent verlangt -- Browser
+# ignorieren/ueberschreiben einen selbst gesetzten User-Agent-Header aus
+# Sicherheitsgruenden, ein Client-seitiger fetch() kann die Vorgabe also gar
+# nicht erfuellen. Bewusst KEIN email-Parameter mit der privaten Adresse des
+# Nutzers (Nominatim akzeptiert das als Alternative zur Identifikation) --
+# der beschreibende User-Agent mit Repo-Verweis erfuellt denselben Zweck,
+# ohne eine private Adresse an einen Drittanbieter zu senden.
+NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
+NOMINATIM_USER_AGENT = "Lkw-NetzplanerNRW/1.0 (+https://git.uni-wuppertal.de/kuchhaeuser/lkwnetzplanernrw-webapp)"
+NOMINATIM_MAX_RESULTS = 5
+# Grober NRW-Ausschnitt (lon_min, lat_min, lon_max, lat_max) als Bias
+# (bounded=0 -- schliesst Treffer ausserhalb nicht aus, bevorzugt sie nur).
+NOMINATIM_VIEWBOX_NRW = (5.6, 50.3, 9.5, 52.6)
+# Nominatims Nutzungsrichtlinie verlangt max. 1 Anfrage/Sekunde -- das
+# 300ms-Debounce im Frontend allein garantiert das nicht (schnelles Tippen,
+# mehrere Tabs gegen dieselbe Backend-Instanz), daher zusaetzlich hier ueber
+# einen modul-globalen Zeitstempel gedrosselt.
+NOMINATIM_MIN_INTERVAL_S = 1.0
+_nominatim_last_request_ts = 0.0
+
+
+def _nominatim_throttle():
+    """Blockiert, bis seit der letzten Nominatim-Anfrage mindestens
+    NOMINATIM_MIN_INTERVAL_S vergangen ist. Unbedenklich blockierend, da
+    FastAPI sync def-Routen ohnehin in einem Threadpool ausfuehrt --
+    time.sleep() haelt hier nur den anfragenden Thread an, nicht den
+    Event-Loop."""
+    global _nominatim_last_request_ts
+    elapsed = time.monotonic() - _nominatim_last_request_ts
+    wartezeit = NOMINATIM_MIN_INTERVAL_S - elapsed
+    if wartezeit > 0:
+        time.sleep(wartezeit)
+    _nominatim_last_request_ts = time.monotonic()
+
+
+@app.get("/api/geocode")
+def geocode(q: str):
+    q = q.strip()
+    if not q:
+        return JSONResponse([])
+
+    _nominatim_throttle()
+
+    params = {
+        "q": q,
+        "format": "jsonv2",
+        "addressdetails": 0,
+        "limit": NOMINATIM_MAX_RESULTS,
+        "countrycodes": "de",
+        "viewbox": ",".join(str(v) for v in NOMINATIM_VIEWBOX_NRW),
+        "bounded": 0,
+    }
+    try:
+        resp = requests.get(
+            NOMINATIM_URL, params=params,
+            headers={"User-Agent": NOMINATIM_USER_AGENT}, timeout=10,
+        )
+        resp.raise_for_status()
+    except requests.RequestException:
+        raise HTTPException(502, "Adresssuche (Nominatim) nicht erreichbar.")
+
+    ergebnisse = [
+        {
+            "display_name": item.get("display_name"),
+            "lat": item.get("lat"),
+            "lon": item.get("lon"),
+            "boundingbox": item.get("boundingbox"),
+            "typ": item.get("type"),
+            "klasse": item.get("class"),
+        }
+        for item in resp.json()
+    ]
+    return JSONResponse(ergebnisse)
 
 
 class SegmentierungRequest(BaseModel):
