@@ -577,13 +577,17 @@ document.getElementById("osm-netz-legende-eintraege").addEventListener("change",
   if (!wert) return;
   if (e.target.checked) osmNetzSensibelAuswahl.add(wert);
   else osmNetzSensibelAuswahl.delete(wert);
-  // Sensibel/Unsensibel schliessen "Gesamtes Netz" aus, sobald mindestens
-  // einer von beiden angehakt wird -- auf Nutzerwunsch, damit klar bleibt,
-  // dass gerade gefiltert statt das komplette Netz gezeigt wird.
-  if (e.target.checked && wert !== "gesamt") {
-    osmNetzSensibelAuswahl.delete("gesamt");
-    const gesamtCheckbox = document.querySelector('#osm-netz-legende-eintraege input[data-sensibel="gesamt"]');
-    if (gesamtCheckbox) gesamtCheckbox.checked = false;
+  // "Gesamtes Netz" und Sensibel/Unsensibel schliessen sich gegenseitig aus
+  // (zwei getrennte Modi statt Kombinationen) -- auf Nutzerwunsch, damit auf
+  // einen Blick klar bleibt, ob gerade gefiltert oder das komplette Netz
+  // gezeigt wird.
+  if (e.target.checked) {
+    const auszuschliessende = wert === "gesamt" ? ["sensibel", "unsensibel"] : ["gesamt"];
+    auszuschliessende.forEach((andererWert) => {
+      osmNetzSensibelAuswahl.delete(andererWert);
+      const checkbox = document.querySelector(`#osm-netz-legende-eintraege input[data-sensibel="${andererWert}"]`);
+      if (checkbox) checkbox.checked = false;
+    });
   }
   aktualisiereOsmNetzDarstellung();
 });

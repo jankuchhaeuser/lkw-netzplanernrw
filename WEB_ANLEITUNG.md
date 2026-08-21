@@ -56,13 +56,15 @@ das Textfeld der Netzanpassung (Abschnitt 7).
 
 Unten links (oberhalb der ALKIS-Legende) erscheint dabei die
 OSM-Netz-Legende mit drei Haken: "Gesamtes Netz" (grau, standardmäßig
-gesetzt), "Sensibel" und "Unsensibel". Sobald "Sensibel" oder "Unsensibel"
-gesetzt wird, verschwindet der Haken bei "Gesamtes Netz" automatisch;
-"Sensibel"/"Unsensibel" zeigen dann nur die jeweils gewählte(n)
-Kategorie(n) an (beide zusammen zeigen das komplette Netz vollständig
-eingefärbt). Sind alle drei Haken abgewählt, wird nichts angezeigt. Per
-Netzanpassung gesperrte Kanten (Abschnitt 7) bleiben in jedem Modus rot
-hervorgehoben.
+gesetzt), "Sensibel" und "Unsensibel" — "Gesamtes Netz" einerseits und
+"Sensibel"/"Unsensibel" andererseits schließen sich gegenseitig aus: wird
+eine der beiden Kategorien gesetzt, verschwindet der Haken bei "Gesamtes
+Netz" automatisch, und umgekehrt schaltet erneutes Anklicken von "Gesamtes
+Netz" beide Kategorien wieder ab. "Sensibel"/"Unsensibel" zeigen jeweils
+nur ihre gewählte(n) Kategorie(n) an (beide zusammen zeigen das komplette
+Netz vollständig eingefärbt). Sind alle drei Haken abgewählt, wird nichts
+angezeigt. Per Netzanpassung gesperrte Kanten (Abschnitt 7) bleiben in
+jedem Modus rot hervorgehoben.
 
 ## 6. Amtliche Referenzlayer anzeigen (optional)
 

@@ -283,7 +283,7 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   gemeldet werden (Statuscode 200 ist schon committet) und wird stattdessen
   zu einem `error`-Event im Stream; das Frontend prüft explizit auf
   `type === "error"` statt sich auf einen Non-200-Status zu verlassen.
-- **OSM-Netz-Legende: drei unabhängige Kategorie-Haken statt reiner
+- **OSM-Netz-Legende: drei Kategorie-Haken statt reiner
   Grau-Darstellung**: analog zur ALKIS-Legende (per-Kategorie-Checkbox,
   `<details>`, echte Toggle-Logik — kein Haken aktiv zeigt konsequent
   nichts, genau wie bei 0 angehakten ALKIS-Nutzungsarten), aber mit einer
@@ -294,12 +294,14 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   in `app.js`), nicht direkt die Farbe -- die Farbformel selbst wuerde eine
   sensible/unsensible Kante schon einfaerben, sobald der jeweilige Haken
   aktiv ist, auch neben „Gesamtes Netz". Der Change-Handler der Legende
-  schliesst „Gesamtes Netz" aber aktiv aus, sobald „Sensibel" oder
-  „Unsensibel" angehakt wird (beide Richtungen: Checkbox UND Set), auf
-  Nutzerwunsch, damit auf einen Blick klar bleibt, ob gerade gefiltert oder
-  das komplette Netz gezeigt wird -- die Kombination „Gesamt“+„Sensibel“ ist
-  dadurch über die UI nicht mehr erreichbar. „Sensibel" + „Unsensibel"
-  (ohne „Gesamtes Netz") deckt ebenfalls das komplette Netz ab (kein
+  macht „Gesamtes Netz" einerseits und „Sensibel"/„Unsensibel" andererseits
+  aber gegenseitig exklusiv (beide Richtungen: Anhaken von „Sensibel" oder
+  „Unsensibel" schaltet „Gesamtes Netz" aus, Anhaken von „Gesamtes Netz"
+  schaltet beide andere aus — jeweils Checkbox UND Set), auf Nutzerwunsch,
+  damit auf einen Blick klar bleibt, ob gerade gefiltert oder das komplette
+  Netz gezeigt wird. „Sensibel" + „Unsensibel" gemeinsam (beide ohne
+  „Gesamtes Netz", da das ja ausschliesst) deckt ebenfalls das komplette
+  Netz ab (kein
   Filter), nur vollständig kategorisiert eingefärbt statt grau.
   Die per Netzanpassung gesperrten Kanten (`OSM_NETZ_GESPERRT_FARBE`) haben
   in jedem Modus Vorrang vor der Sensibel-Einfärbung (verschachtelter
