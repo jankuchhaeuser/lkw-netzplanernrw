@@ -146,7 +146,11 @@ Jeder Berechnen-Lauf bleibt erhalten; über die Häkchen in der Liste steuerst d
 welche Ergebnisnetze gerade auf der Karte sichtbar sind. Während der
 Berechnung zeigt ein schmaler Fortschrittsbalken unter dem
 "Berechnen"-Button sowie der Statustext ("Berechne... (3/12)"), wie viele
-der abgeleiteten Relationen bereits geroutet wurden.
+der abgeleiteten Relationen bereits geroutet wurden. Per ▲/▼ neben jedem
+Eintrag lässt sich die Reihenfolge der Liste ändern — bei sich
+überlappenden Strecken wird das unterste Netz in der Liste zuoberst auf
+der Karte gezeichnet, nützlich um ein verdecktes Ergebnisnetz sichtbar zu
+machen.
 
 ### Netz in Kanten segmentieren
 

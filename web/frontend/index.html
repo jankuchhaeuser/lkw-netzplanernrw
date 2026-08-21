@@ -22,6 +22,9 @@
   ul.point-list li { display: flex; justify-content: space-between; align-items: center;
                       padding: 3px 0; border-bottom: 1px solid #eee; }
   ul.point-list li button { border: none; background: none; color: #b00; cursor: pointer; font-size: 14px; }
+  ul.point-list li .ergebnis-aktionen { display: flex; align-items: center; gap: 2px; flex: none; }
+  ul.point-list li .ergebnis-aktionen button.ergebnis-move-btn { color: #333; font-size: 12px; padding: 0 3px; line-height: 1; }
+  ul.point-list li .ergebnis-aktionen button.ergebnis-move-btn:disabled { color: #ccc; cursor: default; }
   fieldset { border: 1px solid #ddd; margin: 12px 0; }
   .auswertung-row { border: 1px solid #ddd; border-radius: 4px; padding: 8px; margin-top: 8px; background: #fff; }
   .auswertung-row button { width: 100%; padding: 6px; cursor: pointer; margin-top: 4px; }
@@ -175,7 +178,7 @@
       <div id="status"></div>
 
       <h3>Ergebnisnetze (<span id="ergebnisse-count">0</span>)</h3>
-      <p class="hint">Jeder Berechnen-Lauf bleibt erhalten und kann einzeln ein-/ausgeblendet werden.</p>
+      <p class="hint">Jeder Berechnen-Lauf bleibt erhalten und kann einzeln ein-/ausgeblendet werden. Per ▲/▼ lässt sich die Reihenfolge ändern – bei sich überlappenden Strecken wird das unterste Netz in dieser Liste zuoberst gezeichnet.</p>
       <ul class="point-list" id="ergebnisse-list"></ul>
 
       <div id="segmentierung-row" class="auswertung-row">

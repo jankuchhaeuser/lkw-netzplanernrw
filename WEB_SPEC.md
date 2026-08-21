@@ -340,3 +340,15 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   (`SUCHE_MARKER_FARBE = "#e7298a"` in `app.js`) — Schwarz war bereits an
   die Segmentierungs-Kanten-Hervorhebung vergeben, alle anderen
   Akzentfarben an konkrete Datenkategorien.
+- **Ergebnisnetze-Reihenfolge per ▲/▼ (`moveErgebnis()` in `app.js`)**:
+  ändert nur die Position in `state.ergebnisse`, keine anderen
+  Eigenschaften. Wirkt sich direkt auf die Zeichenreihenfolge auf der Karte
+  aus, da `updateErgebnisLayer()` alle sichtbaren Ergebnisnetze in genau
+  dieser Array-Reihenfolge zu einer einzigen `FeatureCollection` mergt
+  (ein gemeinsamer `ergebnis-linien`-Layer für alle Ergebnisnetze, siehe
+  `ensureResultLayer()`) — MapLibre zeichnet Features innerhalb eines
+  GeoJSON-Layers in Datenreihenfolge, das zuletzt gemergte (= unterste in
+  der Liste) liegt bei Überlappung also optisch oben. Empirisch verifiziert
+  (zwei sich exakt überdeckende Test-Linien, Verschieben per Klick ändert
+  sichtbar, welche Farbe oben liegt), nicht nur aus der MapLibre-Doku
+  angenommen.

@@ -1541,6 +1541,22 @@ function removeErgebnis(id) {
   updateErgebnisLayer();
 }
 
+// Aendert nur die Reihenfolge in state.ergebnisse -- diese Reihenfolge
+// bestimmt sowohl die Anzeige in der Liste als auch die Zeichenreihenfolge
+// auf der Karte (siehe updateErgebnisLayer(): die Merge-Reihenfolge der
+// Features folgt state.ergebnisse, spaeter gemergte Features liegen bei
+// Ueberlappung optisch oben). Betrifft nur die Reihenfolge, keine anderen
+// Eigenschaften (Sichtbarkeit/Farbe bleiben unveraendert).
+function moveErgebnis(id, richtung) {
+  const index = state.ergebnisse.findIndex((e) => e.id === id);
+  const neuerIndex = index + richtung;
+  if (index < 0 || neuerIndex < 0 || neuerIndex >= state.ergebnisse.length) return;
+  const [entry] = state.ergebnisse.splice(index, 1);
+  state.ergebnisse.splice(neuerIndex, 0, entry);
+  renderErgebnisListe();
+  updateErgebnisLayer();
+}
+
 function renderAuswertungAuswahlListe() {
   const list = document.getElementById("auswertung-auswahl-list");
   list.innerHTML = "";
@@ -1577,7 +1593,7 @@ function renderErgebnisListe() {
   document.getElementById("ergebnisse-count").textContent = state.ergebnisse.length;
   const list = document.getElementById("ergebnisse-list");
   list.innerHTML = "";
-  state.ergebnisse.forEach((e) => {
+  state.ergebnisse.forEach((e, index) => {
     const li = document.createElement("li");
     const label = document.createElement("label");
     label.style.display = "flex";
@@ -1603,10 +1619,31 @@ function renderErgebnisListe() {
     label.appendChild(span);
     li.appendChild(label);
 
+    const aktionen = document.createElement("div");
+    aktionen.className = "ergebnis-aktionen";
+
+    const hochBtn = document.createElement("button");
+    hochBtn.className = "ergebnis-move-btn";
+    hochBtn.textContent = "▲";
+    hochBtn.title = "Nach oben verschieben";
+    hochBtn.disabled = index === 0;
+    hochBtn.onclick = () => moveErgebnis(e.id, -1);
+    aktionen.appendChild(hochBtn);
+
+    const runterBtn = document.createElement("button");
+    runterBtn.className = "ergebnis-move-btn";
+    runterBtn.textContent = "▼";
+    runterBtn.title = "Nach unten verschieben";
+    runterBtn.disabled = index === state.ergebnisse.length - 1;
+    runterBtn.onclick = () => moveErgebnis(e.id, 1);
+    aktionen.appendChild(runterBtn);
+
     const btn = document.createElement("button");
     btn.textContent = "×";
     btn.onclick = () => removeErgebnis(e.id);
-    li.appendChild(btn);
+    aktionen.appendChild(btn);
+
+    li.appendChild(aktionen);
     list.appendChild(li);
   });
 
