@@ -392,17 +392,18 @@ const OSM_NETZ_GRAU = "#888888";
 const OSM_NETZ_SENSIBEL_FARBE = "#d95f02";
 const OSM_NETZ_UNSENSIBEL_FARBE = "#1b9e77";
 
-// Welche Haken in der OSM-Netz-Legende aktiv sind ("sensibel"/"unsensibel").
-// Leer = Default-Ansicht (einheitlich grau, siehe Anfrage des Nutzers: das
-// Default-Netz soll nur verschwinden, wenn mindestens einer der beiden Haken
-// aktiv ist).
-const osmNetzSensibelAuswahl = new Set();
+// Welche Haken in der OSM-Netz-Legende aktiv sind ("gesamt"/"sensibel"/
+// "unsensibel") -- echte Toggle-Logik wie bei der ALKIS-Legende: jeder Haken
+// steuert unabhaengig, ob seine Kategorie sichtbar ist, kein Sonderfall fuer
+// "nichts angehakt" (zeigt dann konsequent nichts, siehe Filter unten).
+// "gesamt" ist per Default aktiv, damit der urspruengliche Ausgangszustand
+// (einheitlich graues Netz) erhalten bleibt.
+const osmNetzSensibelAuswahl = new Set(["gesamt"]);
 
 // Alle OSM-Way-IDs, die aktuell per Netzanpassung-Regel "sperren" gesperrt
 // sind -- ergibt einen MapLibre-Ausdruck statt einer festen Farbe, damit die
 // Linien direkt (ohne Refetch) rot werden/bleiben, solange die Regel besteht.
-// Sperr-Hervorhebung hat in jedem Modus (Default-Grau wie Sensibel-Filter)
-// Vorrang vor der Sensibel-Einfaerbung.
+// Sperr-Hervorhebung hat in jedem Modus Vorrang vor der Sensibel-Einfaerbung.
 function osmNetzLinienFarbeAusdruck() {
   const gesperrt = new Set();
   state.netzanpassungRegeln.forEach((regel) => {
@@ -412,21 +413,35 @@ function osmNetzLinienFarbeAusdruck() {
     ? ["in", ["get", "osm_id"], ["literal", [...gesperrt]]]
     : null;
 
-  let basisFarbe = OSM_NETZ_GRAU;
-  if (osmNetzSensibelAuswahl.size > 0) {
-    basisFarbe = ["case", ["==", ["get", "angebaut_sensibel"], true], OSM_NETZ_SENSIBEL_FARBE, OSM_NETZ_UNSENSIBEL_FARBE];
-  }
+  // "gesamt" beeinflusst nur den Filter (siehe unten), nicht die Farbe --
+  // eine sensibel/unsensibel-Kante bekommt ihre Kategoriefarbe, sobald der
+  // jeweilige Haken aktiv ist, unabhaengig davon, ob "gesamt" zusaetzlich
+  // an ist (z. B. "gesamt" + "sensibel" hebt die sensiblen Kanten farblich
+  // aus dem grauen Gesamtnetz hervor).
+  const sensibelAktiv = osmNetzSensibelAuswahl.has("sensibel");
+  const unsensibelAktiv = osmNetzSensibelAuswahl.has("unsensibel");
+  const basisFarbe = ["case",
+    ["==", ["get", "angebaut_sensibel"], true],
+    sensibelAktiv ? OSM_NETZ_SENSIBEL_FARBE : OSM_NETZ_GRAU,
+    unsensibelAktiv ? OSM_NETZ_UNSENSIBEL_FARBE : OSM_NETZ_GRAU,
+  ];
   if (!gesperrtBedingung) return basisFarbe;
   return ["case", gesperrtBedingung, OSM_NETZ_GESPERRT_FARBE, basisFarbe];
 }
 
-// null = kein Filter (alles anzeigen) -- Default-Ansicht oder beide Haken
-// gleichzeitig aktiv. Genau ein Haken aktiv -> nur die passende Kategorie.
+// null = kein Filter (alles anzeigen) -- "gesamt" aktiv, oder "sensibel"
+// UND "unsensibel" zusammen (deckt ebenfalls das gesamte Netz ab). Genau
+// eine der beiden Kategorien aktiv (ohne "gesamt") -> nur diese Kategorie.
+// Nichts aktiv -> nichts anzeigen (leere literal-Liste, wie applyAlkisFilter()
+// es bei 0 angehakten Nutzungsarten schon macht).
 function osmNetzSensibelFilterAusdruck() {
-  const hatSensibel = osmNetzSensibelAuswahl.has("sensibel");
-  const hatUnsensibel = osmNetzSensibelAuswahl.has("unsensibel");
-  if (hatSensibel === hatUnsensibel) return null;
-  return ["==", ["get", "angebaut_sensibel"], hatSensibel];
+  const gesamtAktiv = osmNetzSensibelAuswahl.has("gesamt");
+  const sensibelAktiv = osmNetzSensibelAuswahl.has("sensibel");
+  const unsensibelAktiv = osmNetzSensibelAuswahl.has("unsensibel");
+  if (gesamtAktiv || (sensibelAktiv && unsensibelAktiv)) return null;
+  if (sensibelAktiv) return ["==", ["get", "angebaut_sensibel"], true];
+  if (unsensibelAktiv) return ["==", ["get", "angebaut_sensibel"], false];
+  return ["in", ["get", "osm_id"], ["literal", []]];
 }
 
 function aktualisiereOsmNetzDarstellung() {
@@ -544,15 +559,16 @@ function updateOsmNetzDebounced() {
 document.getElementById("osm-netz-toggle").addEventListener("change", updateOsmNetz);
 map.on("moveend", updateOsmNetzDebounced);
 
-// Statisch (nur die 2 Kategorien Sensibel/Unsensibel), daher einmalig
-// aufgebaut. Beide Haken starten unmarkiert -- Default ist das einheitlich
-// graue Netz, siehe osmNetzSensibelAuswahl oben.
+// Statisch (nur die 3 Kategorien Gesamt/Sensibel/Unsensibel), daher
+// einmalig aufgebaut. "Gesamtes Netz" startet angehakt (Default-Ansicht,
+// siehe osmNetzSensibelAuswahl oben), die anderen beiden unmarkiert.
 document.getElementById("osm-netz-legende-eintraege").innerHTML = [
+  ["gesamt", "Gesamtes Netz", OSM_NETZ_GRAU],
   ["sensibel", "Sensibel", OSM_NETZ_SENSIBEL_FARBE],
   ["unsensibel", "Unsensibel", OSM_NETZ_UNSENSIBEL_FARBE],
 ].map(([wert, name, farbe]) => `
     <label class="legende-eintrag">
-      <input type="checkbox" data-sensibel="${wert}" />
+      <input type="checkbox" ${wert === "gesamt" ? "checked" : ""} data-sensibel="${wert}" />
       <span class="legende-swatch" style="background:${farbe}"></span>${escapeHtml(name)}
     </label>`)
   .join("");

@@ -54,14 +54,16 @@ reinzoomen (ab Zoomstufe 13): die sichtbaren OSM-Kanten werden mit ihrer
 Way-ID beschriftet. Ein Klick auf eine Kante übernimmt ihre ID direkt in
 das Textfeld der Netzanpassung (Abschnitt 7).
 
-Oben rechts erscheint dabei die OSM-Netz-Legende mit zwei Haken, "Sensibel"
-und "Unsensibel". Standardmäßig ist das Netz einheitlich grau dargestellt;
-sobald einer der beiden Haken (oder beide) gesetzt ist, verschwindet die
-graue Default-Darstellung und die Kanten werden stattdessen nach ihrer
-Umfeldnutzungs-Sensibilität eingefärbt — bei nur einem gesetzten Haken
-werden zusätzlich nur die Kanten der jeweils gewählten Kategorie angezeigt.
-Per Netzanpassung gesperrte Kanten (Abschnitt 7) bleiben in jedem Modus rot
-hervorgehoben.
+Unten links (oberhalb der ALKIS-Legende) erscheint dabei die
+OSM-Netz-Legende mit drei unabhängigen Haken: "Gesamtes Netz" (grau,
+standardmäßig gesetzt), "Sensibel" und "Unsensibel". Jeder Haken schaltet
+seine Kategorie unabhängig ein/aus — sind alle drei abgewählt, wird nichts
+angezeigt. "Gesamtes Netz" allein zeigt das komplette Netz einheitlich
+grau; kommt zusätzlich "Sensibel" oder "Unsensibel" dazu, werden die
+Kanten dieser Kategorie farblich aus dem grauen Netz hervorgehoben statt
+es zu ersetzen. Ohne "Gesamtes Netz" zeigen "Sensibel"/"Unsensibel" nur
+die jeweils gewählte(n) Kategorie(n) an. Per Netzanpassung gesperrte
+Kanten (Abschnitt 7) bleiben in jedem Modus rot hervorgehoben.
 
 ## 6. Amtliche Referenzlayer anzeigen (optional)
 

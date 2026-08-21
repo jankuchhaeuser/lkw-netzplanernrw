@@ -74,11 +74,12 @@ kein Neuladen.
   Drag-and-Drop verschieben; die Listen darunter sind je in einem
   aufklappbaren `<details>` untergebracht (Default: aufgeklappt)
 - OSM-Netz-Anzeige (Way-IDs im sichtbaren Ausschnitt, ab Zoom 13, Klick auf
-  Kante übernimmt die ID in die Netzanpassung), Default einheitlich grau;
-  eigene Legende oben rechts mit Haken für "Sensibel"/"Unsensibel"
-  (`angebaut_sensibel`) — sobald einer der beiden aktiv ist, wird das
-  graue Default-Netz durch eine Einfärbung nach dieser Kategorie ersetzt
-  (siehe Design-Entscheidungen unten)
+  Kante übernimmt die ID in die Netzanpassung); eigene Legende unten links
+  (oberhalb der ALKIS-Legende) mit drei unabhängigen Haken „Gesamtes Netz"
+  (grau, per Default aktiv), „Sensibel" und „Unsensibel"
+  (`angebaut_sensibel`) — echte Toggle-Logik wie bei der ALKIS-Legende,
+  kein angehakter Haken zeigt konsequent nichts an (siehe
+  Design-Entscheidungen unten)
 - Amtliche Referenzlayer (WFS): SEVAS Lkw-Restriktionen (nur NRW, rot,
   Hover zeigt VZ-Typ/Wert/Bezeichnung), ALKIS tatsächliche Nutzung (nur
   NRW, eingefärbt nach Nutzungsart, mit aufklappbarer Legende unten links)
@@ -282,19 +283,25 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   gemeldet werden (Statuscode 200 ist schon committet) und wird stattdessen
   zu einem `error`-Event im Stream; das Frontend prüft explizit auf
   `type === "error"` statt sich auf einen Non-200-Status zu verlassen.
-- **OSM-Netz-Legende (Sensibel/Unsensibel) statt reiner Grau-Darstellung**:
-  analog zur ALKIS-Legende (per-Kategorie-Checkbox, `<details>`), aber mit
-  bewusst anderem Default-Verhalten: ALKIS zeigt initial alle Kategorien
-  eingefärbt, das OSM-Netz dagegen initial einheitlich grau
-  (`OSM_NETZ_GRAU`) und schaltet erst auf die Sensibel-/Unsensibel-
-  Einfärbung (`osmNetzSensibelAuswahl` in `app.js`) um, sobald mindestens
-  einer der beiden Haken aktiv ist — auf Nutzerwunsch, damit das
-  unauffällige Default-Netzbild nicht durch eine ungefragt aktive
-  Kategorisierung ersetzt wird. Beide Haken gleichzeitig aktiv zeigt beide
-  Kategorien eingefärbt (kein Filter), genau ein Haken filtert auf die
-  jeweils andere Kategorie aus. Die per Netzanpassung gesperrten Kanten
-  (`OSM_NETZ_GESPERRT_FARBE`) haben in jedem Modus Vorrang vor der
-  Sensibel-Einfärbung (verschachtelter `case`-Ausdruck). Farben aus
-  ColorBrewer Dark2 (`#d95f02`/`#1b9e77`), bewusst verschieden von allen
-  anderen im Tool verwendeten Farben (Grau, Rot-Varianten, ALKIS-Viridis,
-  Verkehrsart-Blau/Grün/Violett).
+- **OSM-Netz-Legende: drei unabhängige Kategorie-Haken statt reiner
+  Grau-Darstellung**: analog zur ALKIS-Legende (per-Kategorie-Checkbox,
+  `<details>`, echte Toggle-Logik — kein Haken aktiv zeigt konsequent
+  nichts, genau wie bei 0 angehakten ALKIS-Nutzungsarten), aber mit einer
+  dritten, eigens für dieses Netz eingeführten Kategorie „Gesamtes Netz"
+  (grau, `OSM_NETZ_GRAU`), die per Default aktiv ist, damit der
+  ursprüngliche Ausgangszustand (einheitlich graues Netz) erhalten bleibt.
+  „Gesamtes Netz" beeinflusst nur den *Filter* (`osmNetzSensibelFilterAusdruck()`
+  in `app.js`), nicht die Farbe: eine sensible/unsensible Kante bekommt ihre
+  Kategoriefarbe, sobald der jeweilige Haken zusätzlich aktiv ist — z. B.
+  hebt „Gesamtes Netz" + „Sensibel" die sensiblen Kanten farblich aus dem
+  grauen Gesamtnetz hervor, statt es zu ersetzen. „Sensibel" + „Unsensibel"
+  (ohne „Gesamtes Netz") deckt ebenfalls das komplette Netz ab (kein
+  Filter), nur vollständig kategorisiert eingefärbt statt teilweise grau.
+  Die per Netzanpassung gesperrten Kanten (`OSM_NETZ_GESPERRT_FARBE`) haben
+  in jedem Modus Vorrang vor der Sensibel-Einfärbung (verschachtelter
+  `case`-Ausdruck). Farben aus ColorBrewer Dark2 (`#d95f02`/`#1b9e77`),
+  bewusst verschieden von allen anderen im Tool verwendeten Farben (Grau,
+  Rot-Varianten, ALKIS-Viridis, Verkehrsart-Blau/Grün/Violett). Legende
+  bewusst unten links positioniert (oberhalb der ALKIS-Legende, mit festem
+  Abstand statt dynamischer Kollisionsvermeidung — reicht für den
+  Normalfall, da die ALKIS-Legende standardmäßig eingeklappt ist).
