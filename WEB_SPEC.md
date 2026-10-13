@@ -340,6 +340,12 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   (`SUCHE_MARKER_FARBE = "#e7298a"` in `app.js`) — Schwarz war bereits an
   die Segmentierungs-Kanten-Hervorhebung vergeben, alle anderen
   Akzentfarben an konkrete Datenkategorien.
+- **Punkte nachträglich bearbeiten (`openPointEditPopup()` in `app.js`)**:
+  Stift-Button in der Liste und Klick auf den Marker öffnen ein Popup mit
+  Name/Kategorie und mutieren das `point`-Objekt in-place (wie beim
+  Verschieben: Wirkung erst beim nächsten "Berechnen"). Der Marker-Klick
+  ruft `stopPropagation()`, damit nicht zusätzlich das "Hinzufügen"-Popup
+  der Karte aufgeht.
 - **Ergebnisnetze-Reihenfolge per ▲/▼ (`moveErgebnis()` in `app.js`)**:
   ändert nur die Position in `state.ergebnisse`, keine anderen
   Eigenschaften. Wirkt sich direkt auf die Zeichenreihenfolge auf der Karte

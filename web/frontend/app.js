@@ -221,10 +221,52 @@ function addPoint(kind, name, category, lon, lat) {
     const { lng, lat: neueLat } = marker.getLngLat();
     point.lon = lng;
     point.lat = neueLat;
-    setStatus(`${name}: Position aktualisiert.`, "ok");
+    setStatus(`${point.name}: Position aktualisiert.`, "ok");
+  });
+  // stopPropagation, damit der Klick nicht zusaetzlich den "Hinzufuegen"-
+  // Popup-Handler der Karte ausloest.
+  marker.getElement().addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    openPointEditPopup(kind, point);
   });
   state[kind === "zentralitaet" ? "zentralitaeten" : "anbindungspunkte"].push(point);
   renderLists();
+}
+
+function openPointEditPopup(kind, point) {
+  const field = categoryFieldFor(kind);
+  const options = categoryOptionsFor(kind);
+  const label = kind === "zentralitaet" ? "Innergemeindliche Zentralität" : "Anbindungspunkt";
+
+  const container = document.createElement("div");
+  const form = document.createElement("form");
+  form.innerHTML = `
+    <strong>${label} bearbeiten</strong>
+    <label>Name <input type="text" name="name" required /></label>
+    <label>${field === "hierarchiestufe" ? "Hierarchiestufe" : "Straßenklasse"}
+      <select name="category">${options.map((o) => `<option value="${o}">${escapeHtml(strassenklasseAnzeige(o))}</option>`).join("")}</select>
+    </label>
+    <button type="submit">Speichern</button>
+  `;
+  form.elements["name"].value = point.name;
+  form.elements["category"].value = point[field];
+  container.appendChild(form);
+
+  const popup = new maplibregl.Popup({ closeOnClick: true })
+    .setLngLat(point.marker.getLngLat())
+    .setDOMContent(container)
+    .addTo(map);
+
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const name = form.elements["name"].value.trim();
+    if (!name) return;
+    point.name = name;
+    point[field] = form.elements["category"].value;
+    renderLists();
+    setStatus(`${name}: Änderungen gespeichert.`, "ok");
+    popup.remove();
+  });
 }
 
 function removePoint(kind, index) {
@@ -243,10 +285,7 @@ function renderLists() {
   state.zentralitaeten.forEach((p, i) => {
     const li = document.createElement("li");
     li.innerHTML = `<span>${escapeHtml(p.name)} (${p.hierarchiestufe})</span>`;
-    const btn = document.createElement("button");
-    btn.textContent = "×";
-    btn.onclick = () => removePoint("zentralitaet", i);
-    li.appendChild(btn);
+    li.appendChild(pointActionButtons("zentralitaet", p, i));
     zList.appendChild(li);
   });
 
@@ -255,12 +294,28 @@ function renderLists() {
   state.anbindungspunkte.forEach((p, i) => {
     const li = document.createElement("li");
     li.innerHTML = `<span>${escapeHtml(p.name)} (${escapeHtml(strassenklasseAnzeige(p.strassenklasse))})</span>`;
-    const btn = document.createElement("button");
-    btn.textContent = "×";
-    btn.onclick = () => removePoint("anbindungspunkt", i);
-    li.appendChild(btn);
+    li.appendChild(pointActionButtons("anbindungspunkt", p, i));
     aList.appendChild(li);
   });
+}
+
+function pointActionButtons(kind, point, index) {
+  const wrap = document.createElement("div");
+  wrap.className = "ergebnis-aktionen";
+  const editBtn = document.createElement("button");
+  editBtn.className = "ergebnis-move-btn";
+  editBtn.textContent = "✎";
+  editBtn.title = "Bearbeiten";
+  editBtn.onclick = () => {
+    map.flyTo({ center: point.marker.getLngLat() });
+    openPointEditPopup(kind, point);
+  };
+  wrap.appendChild(editBtn);
+  const delBtn = document.createElement("button");
+  delBtn.textContent = "×";
+  delBtn.onclick = () => removePoint(kind, index);
+  wrap.appendChild(delBtn);
+  return wrap;
 }
 
 function renderNetzanpassungList() {

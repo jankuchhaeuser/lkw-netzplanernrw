@@ -54,7 +54,8 @@ Unter "Erfassungsmodus" wählst du **Innergemeindliche Zentralität** oder
 du einen Namen und die Kategorie an (Hierarchiestufe A–D für Zentralitäten,
 Straßenklasse für Anbindungspunkte) und bestätigst mit "Hinzufügen". Punkte
 erscheinen in den Listen darunter und lassen sich dort einzeln über "×"
-wieder entfernen. Ein erfasster Punkt lässt sich auf der Karte per
+wieder entfernen. Über das Stift-Symbol (✎) in der Liste oder per Klick auf
+den Marker lassen sich Name und Kategorie nachträglich ändern. Ein erfasster Punkt lässt sich auf der Karte per
 Drag-and-Drop verschieben — die neue Position wird erst beim nächsten Klick
 auf "Berechnen" verwendet, nicht sofort. Die beiden Listen sind
 einklappbar (Klick auf die Überschrift), standardmäßig aufgeklappt.
