@@ -276,7 +276,65 @@ function removePoint(kind, index) {
   renderLists();
 }
 
+// Aufwandsanzeige: Sekunden je Relation werden aus dem letzten Lauf je Modus
+// gemerkt; ohne frueheren Lauf wird nur die Anzahl gezeigt.
+let aufwandTimer = null;
+let aufwandToken = 0;
+
+function dauerText(sekunden) {
+  if (sekunden < 90) return `${Math.max(1, Math.round(sekunden))} s`;
+  if (sekunden < 5400) return `${Math.round(sekunden / 60)} min`;
+  return `${(sekunden / 3600).toFixed(1).replace(".", ",")} h`;
+}
+
+function sekundenProRelation(mode, wert) {
+  const key = `lkw_sek_pro_relation_${mode}`;
+  try {
+    if (wert !== undefined) localStorage.setItem(key, String(wert));
+    return Number(localStorage.getItem(key)) || null;
+  } catch {
+    return null;
+  }
+}
+
+function aktualisiereAufwand() {
+  clearTimeout(aufwandTimer);
+  aufwandTimer = setTimeout(async () => {
+    const token = ++aufwandToken;
+    const el = document.getElementById("berechnen-aufwand");
+    const flags = {
+      include_quell_ziel: document.getElementById("include-quell-ziel").checked,
+      include_binnen: document.getElementById("include-binnen").checked,
+      include_durchgang: document.getElementById("include-durchgang").checked,
+    };
+    if (state.zentralitaeten.length === 0 || !Object.values(flags).some(Boolean)) {
+      el.textContent = "";
+      return;
+    }
+    try {
+      const resp = await fetch("/api/relationen_anzahl", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          zentralitaeten: state.zentralitaeten.map((p) => ({ name: p.name, hierarchiestufe: p.hierarchiestufe, lon: p.lon, lat: p.lat })),
+          anbindungspunkte: state.anbindungspunkte.map((p) => ({ name: p.name, strassenklasse: p.strassenklasse, lon: p.lon, lat: p.lat })),
+          ...flags,
+        }),
+      });
+      if (!resp.ok) throw new Error();
+      const { anzahl } = await resp.json();
+      if (token !== aufwandToken) return;
+      const rate = sekundenProRelation(document.querySelector('input[name="mode"]:checked').value);
+      const dauer = rate && anzahl ? `, voraussichtlich ca. ${dauerText(anzahl * rate)}` : "";
+      el.textContent = `Aufwand: ${anzahl.toLocaleString("de-DE")} Relation(en)${dauer}`;
+    } catch {
+      if (token === aufwandToken) el.textContent = "";
+    }
+  }, 300);
+}
+
 function renderLists() {
+  aktualisiereAufwand();
   document.getElementById("zentralitaeten-count").textContent = state.zentralitaeten.length;
   document.getElementById("anbindungspunkte-count").textContent = state.anbindungspunkte.length;
 
@@ -1931,6 +1989,13 @@ setupAuswertungBox({
   aktivLabel: "Auswertung anzeigen", inaktivLabel: "Auswertung ausblenden",
 });
 
+document
+  .querySelectorAll('input[name="mode"], #include-quell-ziel, #include-binnen, #include-durchgang')
+  .forEach((el) => el.addEventListener("change", aktualisiereAufwand));
+
+let berechnungAbbruch = null;
+document.getElementById("berechnen-abbrechen-btn").addEventListener("click", () => berechnungAbbruch?.abort());
+
 document.getElementById("berechnen-btn").addEventListener("click", async () => {
   if (state.zentralitaeten.length === 0) {
     setStatus("Mindestens eine Innergemeindliche Zentralität erforderlich.", "error");
@@ -1956,8 +2021,14 @@ document.getElementById("berechnen-btn").addEventListener("click", async () => {
   document.getElementById("berechnen-btn").disabled = true;
   fortschrittEl.style.display = "";
   balkenEl.style.width = "0%";
+  berechnungAbbruch = new AbortController();
+  const abbrechenBtn = document.getElementById("berechnen-abbrechen-btn");
+  abbrechenBtn.style.display = "";
+  let ersterFortschritt = null;
+  let relationenGesamt = 0;
   try {
     const resp = await fetch("/api/netzbildung", {
+      signal: berechnungAbbruch.signal,
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -1994,7 +2065,13 @@ document.getElementById("berechnen-btn").addEventListener("click", async () => {
         if (event.type === "progress") {
           const prozent = Math.round((event.current / event.total) * 100);
           balkenEl.style.width = `${prozent}%`;
-          setStatus(`Berechne... (${event.current}/${event.total})`, "");
+          relationenGesamt = event.total;
+          ersterFortschritt ??= { zeit: performance.now(), current: event.current };
+          const erledigt = event.current - ersterFortschritt.current;
+          const rest = erledigt > 0
+            ? `, noch ca. ${dauerText(((performance.now() - ersterFortschritt.zeit) / 1000 / erledigt) * (event.total - event.current + 1))}`
+            : "";
+          setStatus(`Berechne... (${event.current}/${event.total}${rest})`, "");
         } else if (event.type === "error") {
           throw new Error(event.detail || "Unbekannter Fehler.");
         } else if (event.type === "result") {
@@ -2004,6 +2081,11 @@ document.getElementById("berechnen-btn").addEventListener("click", async () => {
     }
     if (!geojson) {
       throw new Error("Keine Ergebnisdaten empfangen.");
+    }
+    if (ersterFortschritt && relationenGesamt > 1) {
+      const sekunden = (performance.now() - ersterFortschritt.zeit) / 1000;
+      sekundenProRelation(mode, sekunden / (relationenGesamt - ersterFortschritt.current + 1));
+      aktualisiereAufwand();
     }
 
     // Planfall liefert je Relation ZWEI Zeilen in einer Antwort (Nullfall +
@@ -2031,8 +2113,10 @@ document.getElementById("berechnen-btn").addEventListener("click", async () => {
     }
     setStatus(`Fertig: ${geojson.features.length} Ergebniszeile(n).`, "ok");
   } catch (err) {
-    setStatus(String(err.message || err), "error");
+    if (err.name === "AbortError") setStatus("Berechnung abgebrochen.", "");
+    else setStatus(String(err.message || err), "error");
   } finally {
+    abbrechenBtn.style.display = "none";
     document.getElementById("berechnen-btn").disabled = false;
     fortschrittEl.style.display = "none";
   }

@@ -153,6 +153,11 @@ Eintrag lässt sich die Reihenfolge der Liste ändern — bei sich
 der Karte gezeichnet, nützlich um ein verdecktes Ergebnisnetz sichtbar zu
 machen.
 
+Über dem "Berechnen"-Button steht vorab der Aufwand (Anzahl der Relationen).
+Ab dem zweiten Lauf je Modus kommt eine geschätzte Dauer aus dem letzten Lauf
+dazu, während der Berechnung die Restzeit. Mit "Abbrechen" lässt sich ein Lauf
+stoppen; Teilergebnisse werden dabei verworfen.
+
 ### Netz in Kanten segmentieren
 
 Unter der Ergebnisnetze-Liste: ein **einzelnes** Ergebnisnetz aus dem

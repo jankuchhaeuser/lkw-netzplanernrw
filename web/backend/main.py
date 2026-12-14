@@ -35,6 +35,7 @@ from shapely.geometry import box, mapping, Point, shape as shapely_shape
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from starlette.concurrency import iterate_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 from starlette.background import BackgroundTask
@@ -994,6 +995,21 @@ _NETZBILDUNG_TOTAL_RE = re.compile(r"^\[INFO\] (\d+) Relation\(en\) abgeleitet\.
 _NETZBILDUNG_PROGRESS_RE = re.compile(r"^\[INFO\] Relation (\d+):")
 
 
+class _AbbrechbarerStream(StreamingResponse):
+    """Schliesst den Generator auch bei Client-Abbruch, damit dessen finally
+    den Rechen-Subprozess beendet. Starlette selbst laesst ihn sonst offen."""
+
+    def __init__(self, generator, **kwargs):
+        super().__init__(iterate_in_threadpool(generator), **kwargs)
+        self._generator = generator
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._generator.close()
+
+
 @app.post("/api/netzbildung")
 def netzbildung(req: NetzbildungRequest):
     if not req.zentralitaeten:
@@ -1093,7 +1109,7 @@ def netzbildung(req: NetzbildungRequest):
                 geojson = json.load(f)
             yield json.dumps({"type": "result", "geojson": geojson}) + "\n"
 
-    return StreamingResponse(_stream(), media_type="application/x-ndjson")
+    return _AbbrechbarerStream(_stream(), media_type="application/x-ndjson")
 
 
 class VerflechtungsmatrixRequest(BaseModel):
@@ -1102,6 +1118,19 @@ class VerflechtungsmatrixRequest(BaseModel):
     include_quell_ziel: bool = True
     include_binnen: bool = True
     include_durchgang: bool = True
+
+
+@app.post("/api/relationen_anzahl")
+def relationen_anzahl(req: VerflechtungsmatrixRequest):
+    """Anzahl der Relationen, die "Berechnen" routen wuerde (Aufwandsanzeige)."""
+    punkte = lambda liste: [{**p.model_dump(), "id": i} for i, p in enumerate(liste, start=1)]
+    relations = build_verflechtungsmatrix(
+        punkte(req.zentralitaeten), punkte(req.anbindungspunkte),
+        include_quell_ziel=req.include_quell_ziel,
+        include_binnen=req.include_binnen,
+        include_durchgang=req.include_durchgang,
+    )
+    return {"anzahl": len(relations)}
 
 
 @app.post("/api/verflechtungsmatrix")

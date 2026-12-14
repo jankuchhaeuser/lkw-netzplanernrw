@@ -119,6 +119,7 @@ Alle POST-Endpunkte erwarten/liefern JSON, außer wo vermerkt.
 | `GET /api/vg250_gem_wfs` | Gemeindegrenzen (VG250, bundesweit) im Kartenausschnitt, Proxy gegen den WFS des BKG (geodatenzentrum.de), gedeckelt auf `VG250_GEM_MAX_FEATURES=2000` |
 | `GET /api/geocode` | Adress-/Straßensuche (Query-Parameter `q`), Proxy gegen den öffentlichen Nominatim-Dienst (OSM Foundation), NRW-Bias über `viewbox`, gedeckelt auf `NOMINATIM_MAX_RESULTS=5`, serverseitig auf max. 1 Anfrage/Sekunde gedrosselt (siehe Design-Entscheidungen) |
 | `POST /api/netzbildung` | Nullfall-/Planfall-Berechnung über die volle Verflechtungsmatrix (Subprozess, siehe oben). Antwort ist ein NDJSON-Stream (`application/x-ndjson`, eine Zeile pro Event) statt eines einzelnen JSON-Objekts: `{"type":"progress","current":..,"total":..}` während der Berechnung, zum Schluss genau `{"type":"result","geojson":{...}}` oder bei einem Subprozess-Fehler `{"type":"error","detail":"..."}` (siehe Design-Entscheidungen) |
+| `POST /api/relationen_anzahl` | Anzahl der Relationen für die Aufwandsanzeige (gleiches Schema wie die Vorschau, kein GraphHopper nötig) |
 | `POST /api/verflechtungsmatrix` | Luftlinien-Vorschau der Relationen vor der Umlegung (Direktimport, kein GraphHopper nötig) |
 | `POST /api/segmentierung` | Zerlegt die übergebenen Ergebnisnetz-Features in einzelne OSM-Kanten mit VFS-/Verkehrsart-/Umfeldnutzungs-Attributen |
 | `POST /api/auswertung/verbindungsbezogen` | SAQ-Verteilung je Netzzustand (braucht kein `osm_network.csv`) |
@@ -346,6 +347,11 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   Verschieben: Wirkung erst beim nächsten "Berechnen"). Der Marker-Klick
   ruft `stopPropagation()`, damit nicht zusätzlich das "Hinzufügen"-Popup
   der Karte aufgeht.
+- **Abbrechen beendet den Subprozess (`_AbbrechbarerStream` in `main.py`)**:
+  Bei Client-Abbruch schließt Starlette den Sync-Generator nicht selbst, der
+  Rechen-Subprozess lief im Test weiter. Die Response-Klasse ruft deshalb in
+  `finally` `close()` auf. Die Restzeit/Dauer wird nur im Frontend geschätzt
+  (Sekunden je Relation je Modus in `localStorage`).
 - **Ergebnisnetze-Reihenfolge per ▲/▼ (`moveErgebnis()` in `app.js`)**:
   ändert nur die Position in `state.ergebnisse`, keine anderen
   Eigenschaften. Wirkt sich direkt auf die Zeichenreihenfolge auf der Karte

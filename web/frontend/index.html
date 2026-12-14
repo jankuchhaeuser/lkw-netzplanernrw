@@ -46,6 +46,9 @@
   .panel-topbar h2 { margin: 0 0 6px; }
   .ansicht-nav button { font-size: 12px; padding: 6px 4px; }
   #berechnen-btn { width: 100%; padding: 8px; margin-top: 12px; cursor: pointer; }
+  #berechnen-aufwand { margin: 12px 0 0; }
+  #berechnen-aufwand + #berechnen-btn { margin-top: 4px; }
+  #berechnen-abbrechen-btn { width: 100%; padding: 6px; margin-top: 6px; cursor: pointer; }
   #berechnen-fortschritt { margin-top: 6px; height: 4px; background: #e0e0e0; border-radius: 2px; overflow: hidden; }
   #berechnen-fortschritt-balken { height: 100%; width: 0%; background: #333; transition: width 0.2s ease-out; }
   #ergebnisnetze-gpkg-btn { width: 100%; padding: 6px; margin-top: 6px; cursor: pointer; }
@@ -171,7 +174,9 @@
       <button type="button" id="verflechtungsmatrix-btn">Verflechtungsmatrix anzeigen</button>
       <p class="hint" id="verflechtungsmatrix-hint"></p>
 
+      <p class="hint" id="berechnen-aufwand"></p>
       <button id="berechnen-btn">Berechnen</button>
+      <button type="button" id="berechnen-abbrechen-btn" style="display: none">Abbrechen</button>
       <div id="berechnen-fortschritt" style="display: none">
         <div id="berechnen-fortschritt-balken"></div>
       </div>
