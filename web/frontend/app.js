@@ -1145,7 +1145,7 @@ function setStatus(text, kind) {
 // statt in eigenen Browser-Fenstern -- "Hauptfenster" im Sinne des
 // Nutzerwunschs ist eine von drei Ansichten an derselben Stelle, umschaltbar
 // per Nav-Leiste (analog zum bestehenden Absolut/Relativ-Toggle-Muster).
-const ANSICHTEN = ["bedienung", "auswertung", "export"];
+const ANSICHTEN = ["bedienung", "auswertung", "export", "anleitung"];
 let ansichtAktuell = "bedienung";
 
 function updateAnsicht() {

@@ -352,6 +352,9 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   Rechen-Subprozess lief im Test weiter. Die Response-Klasse ruft deshalb in
   `finally` `close()` auf. Die Restzeit/Dauer wird nur im Frontend geschätzt
   (Sekunden je Relation je Modus in `localStorage`).
+- **Reiter „Anleitung“ (statisches HTML in `index.html`)**: nennt
+  Fahrzeugmaße, Restriktionen und Sensibilitätsregel des Routinggraphen. Ändern
+  sich `truck_40t.json` oder der Netzbau (`netz_bauen.py`), muss der Text mit.
 - **Ergebnisnetze-Reihenfolge per ▲/▼ (`moveErgebnis()` in `app.js`)**:
   ändert nur die Position in `state.ergebnisse`, keine anderen
   Eigenschaften. Wirkt sich direkt auf die Zeichenreihenfolge auf der Karte

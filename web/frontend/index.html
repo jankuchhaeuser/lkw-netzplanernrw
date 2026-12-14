@@ -45,6 +45,14 @@
   .panel-topbar { margin-bottom: 4px; }
   .panel-topbar h2 { margin: 0 0 6px; }
   .ansicht-nav button { font-size: 12px; padding: 6px 4px; }
+  #anleitung-ansicht details { border-bottom: 1px solid #ddd; padding: 6px 0; font-size: 12px; line-height: 1.45; }
+  #anleitung-ansicht summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+  #anleitung-ansicht p { margin: 6px 0; }
+  #anleitung-ansicht ul, #anleitung-ansicht ol { margin: 6px 0; padding-left: 18px; }
+  #anleitung-ansicht dt { font-weight: 600; margin-top: 6px; }
+  #anleitung-ansicht dd { margin: 0; }
+  #anleitung-ansicht table { border-collapse: collapse; width: 100%; }
+  #anleitung-ansicht th, #anleitung-ansicht td { border: 1px solid #ddd; padding: 3px 5px; text-align: left; vertical-align: top; }
   #berechnen-btn { width: 100%; padding: 8px; margin-top: 12px; cursor: pointer; }
   #berechnen-aufwand { margin: 12px 0 0; }
   #berechnen-aufwand + #berechnen-btn { margin-top: 4px; }
@@ -104,6 +112,7 @@
         <button type="button" id="nav-bedienung-btn" class="modus-aktiv">Hauptseite</button>
         <button type="button" id="nav-auswertung-btn">Auswertung</button>
         <button type="button" id="nav-export-btn">Import &amp; Export</button>
+        <button type="button" id="nav-anleitung-btn">Anleitung</button>
       </div>
       <div class="suche-box">
         <input type="text" id="suche-input" placeholder="Adresse oder Straße suchen…" autocomplete="off" />
@@ -238,6 +247,81 @@
         <div id="netzbezogen-table" class="auswertung-tabelle-scroll"></div>
         <div id="netzbezogen-chart"></div>
       </div>
+    </div>
+
+    <div id="anleitung-ansicht" style="display: none">
+      <h3>Anleitung</h3>
+      <details open>
+        <summary>Wozu dient das Tool?</summary>
+        <p>Das Tool hilft Kommunen, ein <b>Lkw-Netz</b> zu entwickeln, aus dem auch <b>Vorrangrouten</b> abgeleitet werden können. Es zeigt, wo Lkw zweckmäßig fahren und wie sich sensible Bereiche dabei schonen lassen.</p>
+      </details>
+      <details>
+        <summary>Was ist das Lkw-Netz?</summary>
+        <p>Im Lkw-Netz werden alle Quellen und Ziele mit einer festgelegten Angebotsqualität (SAQ) erreicht. Unter dieser Bedingung wird das Netz so weit wie möglich auf unsensiblen Strecken geführt.</p>
+        <p>Wo die angestrebte Angebotsqualität selbst auf der zeitkürzesten Route nicht erreichbar ist, wird die bestmögliche erreichbare Angebotsqualität angesetzt.</p>
+      </details>
+      <details>
+        <summary>So ist das Vorgehen aufgebaut</summary>
+        <ol>
+          <li>Festlegen, <b>wohin</b> Lkw müssen und <b>wo</b> sie ins Stadtgebiet gelangen.</li>
+          <li>Das Tool bildet daraus alle sinnvollen <b>Verbindungen</b>.</li>
+          <li>Für jede Verbindung wird eine <b>Route</b> berechnet.</li>
+          <li>Die Routen werden zu einem <b>Netz</b> überlagert und bewertet.</li>
+        </ol>
+      </details>
+      <details>
+        <summary>Begriffe</summary>
+        <dl>
+          <dt>Innergemeindliche Zentralität</dt><dd>Ziel oder Quelle von Lkw-Verkehr in der Stadt, eingestuft nach Bedeutung (Tabelle unten).</dd>
+          <dt>Anbindungspunkt</dt><dd>Stelle, an der das Netz der Stadt an das überörtliche Straßennetz anschließt, meist an der Stadtgrenze.</dd>
+          <dt>Quell-/Zielverkehr</dt><dd>Fahrten zwischen Zentralität und Anbindungspunkt.</dd>
+          <dt>Binnenverkehr</dt><dd>Fahrten zwischen zwei Zentralitäten.</dd>
+          <dt>Durchgangsverkehr</dt><dd>Fahrten von einem Anbindungspunkt zum anderen, ohne Ziel in der Stadt.</dd>
+          <dt>Verflechtungsmatrix</dt><dd>Liste aller dieser Verbindungen. Eine einzelne Verbindung heißt Relation.</dd>
+          <dt>Verbindungsfunktionsstufe (VFS I bis IV)</dt><dd>Bedeutung einer Verbindung, I ist die höchste.</dd>
+          <dt>Angebotsqualität (SAQ A bis F)</dt><dd>Wie zügig man vorankommt, gemessen an der Luftliniengeschwindigkeit (Luftlinienentfernung geteilt durch Fahrzeit). A ist am besten.</dd>
+          <dt>Sensibel</dt><dd>Straße innerhalb bebauter Gebiete, an der in bis zu 15 m Abstand Wohnen, gemischte Nutzung, öffentliche Einrichtungen oder Sport-, Freizeit- und Erholungsflächen liegen. Autobahnen, Kraftfahrstraßen, Brücken, Tunnel und Strecken außerorts gelten als unsensibel.</dd>
+          <dt>Nullfall</dt><dd>Route ohne Rücksicht auf sensible Straßen.</dd>
+          <dt>Planfall</dt><dd>Route, die sensible Straßen so weit meidet, wie es die gewählte Ziel-Angebotsqualität erlaubt.</dd>
+          <dt>Netzanpassung</dt><dd>Versuchsweises Sperren, Verlangsamen oder Auf- und Abwerten einzelner Straßen.</dd>
+        </dl>
+        <p><b>Einstufung der Zentralitäten</b></p>
+        <table>
+          <tr><th>Stufe</th><th>Beispiele</th></tr>
+          <tr><td>A</td><td>Stahlwerk, Raffinerie, Kraftwerk über 100 MW, großer Chemie- oder Automobilstandort (über 3.000 Beschäftigte), internationaler Seehafen</td></tr>
+          <tr><td>B</td><td>Binnenhafen und sonstiger Seehafen, Umschlagterminal, Güterverkehrszentrum, Frachtflughafen, kleinerer Chemie- oder Automobilstandort, Lebensmittelindustrie über 5 ha</td></tr>
+          <tr><td>C</td><td>Zementwerk, Steinbruch, Müllverbrennung, Deponie</td></tr>
+          <tr><td>D</td><td>Gewerbe-, Misch- und Sonderbauflächen</td></tr>
+        </table>
+        <p>Einzelne Standorte können nach planerischer Bewertung höher oder niedriger eingestuft werden.</p>
+      </details>
+      <details>
+        <summary>Womit wird gerechnet?</summary>
+        <p>Grundlage ist ein großer Lkw: 40 t Gesamtgewicht, 2,55 m breit, 4 m hoch, 18,75 m lang, höchstens 85 km/h.</p>
+        <p>Wohnstraßen werden deutlich, Kreisstraßen und kleinere Verbindungsstraßen leicht nachrangig gegenüber Bundes- und Landesstraßen behandelt.</p>
+        <p><b>Berücksichtigte Beschränkungen:</b> die amtlichen Lkw-Beschränkungen aus SEVAS (NRW) und Angaben aus OpenStreetMap, also Fahrverbote sowie Grenzen für Gewicht, Höhe, Breite und Länge, auch wenn sie nur in eine Richtung gelten.</p>
+        <p>Gesperrte Strecken werden nicht befahren. Strecken mit "Anlieger frei" oder "Lieferverkehr frei" werden nur genutzt, wenn ein Ziel anders kaum erreichbar ist.</p>
+      </details>
+      <details>
+        <summary>In fünf Schritten zum Ergebnis</summary>
+        <ol>
+          <li>Zentralitäten und Anbindungspunkte per Klick auf die Karte erfassen oder unter "Import &amp; Export" als Datei importieren.</li>
+          <li>Verkehrsarten wählen.</li>
+          <li>Nullfall oder Planfall wählen, beim Planfall die Ziel-Angebotsqualität, dann "Berechnen".</li>
+          <li>Ergebnisnetze auf der Karte ein- und ausblenden und vergleichen.</li>
+          <li>Unter "Auswertung" Kennzahlen ansehen, unter "Import &amp; Export" speichern.</li>
+        </ol>
+        <p>Die Ergebnisse gehen beim Neuladen der Seite verloren, bitte vorher exportieren.</p>
+      </details>
+      <details>
+        <summary>Ergebnisse richtig lesen</summary>
+        <ul>
+          <li><b>Farbe:</b> unterscheidet die berechneten Netze.</li>
+          <li><b>Linienstärke:</b> je dicker, desto höher die Verbindungsfunktionsstufe.</li>
+          <li><b>Reihenfolge:</b> Das unterste Netz der Liste liegt auf der Karte oben.</li>
+        </ul>
+        <p><b>Grenzen:</b> Das Ergebnis ist ein Planungsvorschlag und ersetzt keine Prüfung vor Ort. Es beruht auf den erfassten Standorten und auf dem Datenstand des Netzes. Zeitlich befristete Verbote gelten hier ganztägig, und nicht jedes Zusatzzeichen ist abgebildet.</p>
+      </details>
     </div>
 
     <div id="export-ansicht" style="display: none">
