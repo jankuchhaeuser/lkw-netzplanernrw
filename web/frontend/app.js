@@ -1789,19 +1789,19 @@ function renderErgebnisListe() {
     runterBtn.onclick = () => moveErgebnis(e.id, 1);
     aktionen.appendChild(runterBtn);
 
-    const vorrangBtn = document.createElement("button");
-    vorrangBtn.className = "ergebnis-move-btn";
-    vorrangBtn.textContent = "★";
-    vorrangBtn.title = "Vorrangnetz aus diesem Ergebnisnetz ableiten (öffnet neues Fenster)";
-    vorrangBtn.onclick = () => oeffneVorrangnetz(e);
-    aktionen.appendChild(vorrangBtn);
-
     const btn = document.createElement("button");
     btn.textContent = "×";
     btn.onclick = () => removeErgebnis(e.id);
     aktionen.appendChild(btn);
 
     li.appendChild(aktionen);
+
+    const vorrangBtn = document.createElement("button");
+    vorrangBtn.className = "vorrang-btn";
+    vorrangBtn.textContent = "★ Vorrangnetz ableiten";
+    vorrangBtn.title = "Aus diesem Ergebnisnetz ein Vorrangnetz ableiten (öffnet ein neues Fenster)";
+    vorrangBtn.onclick = () => oeffneVorrangnetz(e);
+    li.appendChild(vorrangBtn);
     list.appendChild(li);
   });
 

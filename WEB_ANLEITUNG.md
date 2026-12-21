@@ -210,7 +210,7 @@ sind unabhängig voneinander umschaltbar.
 
 ## Vorrangnetz ableiten (experimentell)
 
-Bei jedem Ergebnisnetz in der Liste steht ein Stern (★). Ein Klick darauf öffnet
+Unter jedem Ergebnisnetz in der Liste steht der grüne Knopf „★ Vorrangnetz ableiten“. Ein Klick darauf öffnet
 ein eigenes Fenster, in dem aus diesem Netz ein Vorrangnetz abgeleitet wird:
 
 1. Kriterien ankreuzen: *Restriktionsfrei*, *Unsensibel*, *Anbaufrei*,

@@ -141,7 +141,7 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
 ## Design-Entscheidungen (nicht aus dem Code allein ersichtlich)
 
 - **Vorrangnetz (experimentell, eigene Seite `vorrangnetz.html`/`vorrangnetz.js`)**:
-  Der Knopf ★ in der Ergebnisliste übergibt ein Ergebnisnetz per
+  Der grüne Knopf „★ Vorrangnetz ableiten“ unter jedem Ergebnisnetz übergibt ein Ergebnisnetz per
   `localStorage` (Schlüssel `lkw_vorrang_uebergabe`, je Way nur die höchste
   VFS, keine Geometrien) und öffnet die Seite in einem eigenen Fenster. Die
   Kriterien (Restriktionsfrei, Unsensibel, Anbaufrei, Hauptverkehrsstraße,
