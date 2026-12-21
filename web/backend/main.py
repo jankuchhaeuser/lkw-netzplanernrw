@@ -73,6 +73,19 @@ OSM_NETWORK_ATTRIBUTE_COLUMNS = [
     "nutzart", "einwohner", "einwohner_laermpunkte", "angebaut_sensibel", "unfall_lkw", "luft_messstelle",
 ]
 
+# Attributtabelle je OSM-Way (erzeugt von netz_bauen/way_attribute.py im Projekt
+# hgv-routing-testing-ground): Strassenklasse, Restriktionen fuer den
+# Bemessungs-Lkw, Anbaufreiheit, Geometrie. Grundlage der Vorrangnetz-Ableitung.
+WAY_ATTRIBUTE_CSV = Path(os.environ.get(
+    "LKW_WAY_ATTRIBUTE_CSV",
+    str(Path(__file__).resolve().parent.parent.parent / "way_attribute.csv"),
+))
+# Hauptverkehrsstrassen: Autobahn bis Kreisstrasse (OSM motorway ... tertiary)
+HVS_HIGHWAYS = {
+    "motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link",
+    "secondary", "secondary_link", "tertiary", "tertiary_link",
+}
+
 HIERARCHIESTUFEN = ["A", "B", "C", "D"]
 STRASSENKLASSEN = ["Bundesstrasse", "Landesstrasse", "Kreisstrasse", "Sonstige_HVS"]
 SAQ_OPTIONS = ["A", "B", "C", "D", "E", "F"]
@@ -225,6 +238,16 @@ class NetzbildungRequest(BaseModel):
 
 
 _osm_network_gdf = None  # lazy-geladenes GeoDataFrame, siehe lifespan()
+_way_attribute_df = None  # Attributtabelle je Way (Vorrangnetz), siehe lifespan()
+
+
+def _load_way_attribute():
+    df = pd.read_csv(
+        WAY_ATTRIBUTE_CSV, dtype=str, keep_default_na=False,
+    )
+    df["osm_id"] = df["osm_id"].astype("int64")
+    df["len_m"] = df["len_m"].astype(float)
+    return df.set_index("osm_id", drop=False)
 
 
 def _load_osm_network():
@@ -277,10 +300,12 @@ def _spalten_modus_aus_gdf(gdf, spalte):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _osm_network_gdf, _extra_spalten_modus
+    global _osm_network_gdf, _extra_spalten_modus, _way_attribute_df
     if OSM_NETWORK_CSV.exists():
         _osm_network_gdf = _load_osm_network()
         _extra_spalten_modus = {s: _spalten_modus_aus_gdf(_osm_network_gdf, s) for s in NETZBEZOGEN_EXTRA_SPALTEN}
+    if WAY_ATTRIBUTE_CSV.exists():
+        _way_attribute_df = _load_way_attribute()
     yield
 
 
@@ -1185,6 +1210,125 @@ def verflechtungsmatrix(req: VerflechtungsmatrixRequest):
         for rel in relations
     ]
     return JSONResponse({"type": "FeatureCollection", "features": features})
+
+
+# --- Vorrangnetz (experimentell) --------------------------------------------
+# Leitet aus einem Ergebnisnetz ein Vorrangnetz ab. Das Backend liefert die
+# Kandidaten (alle Ways des Ergebnisnetzes) samt Attributen; die Kriterien
+# werden im Frontend ausgewertet (ODER-Verknuepfung, manuelle Korrektur je
+# Way). Der Export schreibt das Ergebnis als GeoPackage.
+
+class VorrangKandidatenRequest(BaseModel):
+    features: list[dict]  # rohe GeoJSON-Features eines Ergebnisnetzes
+
+
+def _vfs_je_way(features):
+    """Way-ID -> hoechste VFS (I bis IV) ueber alle Verbindungen des Ergebnisnetzes."""
+    rang = {v: i for i, v in enumerate(VFS_WERTE)}
+    ergebnis = {}
+    for feature in features:
+        props = feature.get("properties") or {}
+        vfs = props.get("vfs")
+        if vfs not in rang:
+            continue
+        for way_id in props.get("osm_way_ids") or []:
+            way_id = int(way_id)
+            if way_id not in ergebnis or rang[vfs] < rang[ergebnis[way_id]]:
+                ergebnis[way_id] = vfs
+    return ergebnis
+
+
+@app.post("/api/vorrangnetz/kandidaten")
+def vorrangnetz_kandidaten(req: VorrangKandidatenRequest):
+    if _way_attribute_df is None:
+        raise HTTPException(503, "Way-Attribute nicht verfügbar (Datei {0} nicht gefunden).".format(WAY_ATTRIBUTE_CSV))
+    vfs_je_way = _vfs_je_way(req.features)
+    if not vfs_je_way:
+        raise HTTPException(400, "Das Ergebnisnetz enthält keine OSM-Ways.")
+    vorhanden = [i for i in vfs_je_way if i in _way_attribute_df.index]
+    uebersprungen = len(vfs_je_way) - len(vorhanden)
+    teil = _way_attribute_df.loc[vorhanden]
+    geoms = shapely.from_wkb(teil["geom_25832"].map(bytes.fromhex).to_numpy())
+    geoms = gpd.GeoSeries(geoms, crs="EPSG:25832").to_crs(4326).values
+    features = []
+    for (way_id, row), geom in zip(teil.iterrows(), geoms):
+        features.append({
+            "type": "Feature",
+            "properties": {
+                "osm_id": int(way_id),
+                "vfs": vfs_je_way[way_id],
+                "highway": row["highway"],
+                "name": row["name"],
+                "ref": row["ref"],
+                "len_m": row["len_m"],
+                "restriktion": row["restriktion"],
+                "restriktionsfrei": row["restriktionsfrei"] == "ja",
+                "unsensibel": not _ist_wahr(row["angebaut_sensibel"]),
+                "anbaufrei": row["anbaufrei"] == "ja",
+                "hvs": row["highway"] in HVS_HIGHWAYS,
+            },
+            "geometry": mapping(geom),
+        })
+    return JSONResponse({"type": "FeatureCollection", "features": features, "uebersprungen": uebersprungen})
+
+
+class VorrangWay(BaseModel):
+    osm_id: int
+    vorrang: bool
+    manuell: Optional[Literal["hinzugefuegt", "entfernt"]] = None
+
+
+class VorrangExportRequest(BaseModel):
+    ways: list[VorrangWay] = Field(min_length=1)
+    kriterien: dict[str, bool] = {}
+    quelle: Optional[str] = None  # Bezeichnung des Ergebnisnetzes
+    dateiname: Optional[str] = None
+
+
+@app.post("/api/vorrangnetz/export_gpkg")
+def vorrangnetz_export_gpkg(req: VorrangExportRequest):
+    if _way_attribute_df is None:
+        raise HTTPException(503, "Way-Attribute nicht verfügbar (Datei {0} nicht gefunden).".format(WAY_ATTRIBUTE_CSV))
+    state = {w.osm_id: w for w in req.ways}
+    teil = _way_attribute_df.loc[[i for i in state if i in _way_attribute_df.index]]
+    geoms = shapely.from_wkb(teil["geom_25832"].map(bytes.fromhex).to_numpy())
+    gdf = gpd.GeoDataFrame(
+        {
+            "osm_id": teil["osm_id"].to_numpy(),
+            "vorrang": [1 if state[i].vorrang else 0 for i in teil.index],
+            "manuell": [state[i].manuell or "" for i in teil.index],
+            "highway": teil["highway"].to_numpy(),
+            "name": teil["name"].to_numpy(),
+            "ref": teil["ref"].to_numpy(),
+            "len_m": teil["len_m"].to_numpy(),
+            "restriktionsfrei": (teil["restriktionsfrei"] == "ja").astype(int).to_numpy(),
+            "restriktion": teil["restriktion"].to_numpy(),
+            "unsensibel": (~teil["angebaut_sensibel"].map(_ist_wahr)).astype(int).to_numpy(),
+            "anbaufrei": (teil["anbaufrei"] == "ja").astype(int).to_numpy(),
+            "hvs": teil["highway"].isin(HVS_HIGHWAYS).astype(int).to_numpy(),
+        },
+        geometry=geoms, crs="EPSG:25832",
+    ).to_crs(4326)
+
+    parameter = pd.DataFrame(
+        [{"parameter": "quelle", "wert": req.quelle or ""},
+         {"parameter": "erzeugt", "wert": datetime.now().isoformat(timespec="seconds")}]
+        + [{"parameter": "kriterium_" + k, "wert": "ja" if v else "nein"} for k, v in req.kriterien.items()]
+        + [{"parameter": "verknuepfung", "wert": "ODER"}]
+    )
+
+    dateiname = _sichere_dateiname(req.dateiname, "lkw_vorrangnetz.gpkg")
+    tmpdir = tempfile.mkdtemp(prefix="lkw_vorrang_")
+    path = Path(tmpdir) / dateiname
+    gdf.to_file(path, layer="vorrangnetz", driver="GPKG")
+    gpd.GeoDataFrame(parameter, geometry=None).to_file(path, layer="parameter", driver="GPKG", mode="a")
+
+    return FileResponse(
+        path,
+        media_type="application/geopackage+sqlite3",
+        filename=dateiname,
+        background=BackgroundTask(shutil.rmtree, tmpdir, ignore_errors=True),
+    )
 
 
 # Statisches Frontend zuletzt mounten, damit die /api/*-Routen oben Vorrang haben.

@@ -42,6 +42,7 @@ Frontend wird vom Backend mitgeliefert — `http://localhost:8000` im Browser.
 | Variable | Default | Zweck |
 |---|---|---|
 | `LKW_GH_URL` | `http://localhost:8988` | GraphHopper-Server-URL |
+| `LKW_WAY_ATTRIBUTE_CSV` | `way_attribute.csv` direkt in diesem Repo-Root | Attributtabelle je OSM-Way für die Vorrangnetz-Ableitung (experimentell), erzeugt von `netz_bauen/way_attribute.py` im Projekt `hgv-routing-testing-ground` (Spalten: osm_id, highway, name, ref, len_m, angebaut_sensibel, restriktionsfrei, restriktion, anbaufrei, geom_25832 als WKB-Hex). Ohne die Datei liefern die `/api/vorrangnetz/*`-Endpunkte `503`; alles andere läuft unverändert. Per `.gitignore` ausgeschlossen (≈ 200 MB). |
 | `LKW_OSM_NETWORK_CSV` | `osm_network.csv` direkt in diesem Repo-Root | Postgres-Export (osm_id, geom_25832 als EWKB-Hex, Umfeldnutzungs-Attribute); ohne diese Datei laufen Netzbildung, Verflechtungsmatrix-Vorschau und die verbindungsbezogene Auswertung trotzdem — OSM-Netz-Anzeige, Segmentierung und netzbezogene Auswertung liefern dann `503`. Der Default-Pfad ist relativ zu `web/backend/main.py` berechnet (drei Verzeichnisse nach oben) und muss bei jeder Änderung an der Verzeichnistiefe von `main.py` neu geprüft werden. Die Datei selbst ist per `.gitignore` von Commits ausgeschlossen (210MB, personenbezogene Rohdaten) — nach einem frischen Checkout muss sie manuell hierher kopiert werden. |
 
 ### Bekannte Eigenheit der lokalen Preview-Umgebung
@@ -121,6 +122,8 @@ Alle POST-Endpunkte erwarten/liefern JSON, außer wo vermerkt.
 | `POST /api/netzbildung` | Nullfall-/Planfall-Berechnung über die volle Verflechtungsmatrix (Subprozess, siehe oben). Antwort ist ein NDJSON-Stream (`application/x-ndjson`, eine Zeile pro Event) statt eines einzelnen JSON-Objekts: `{"type":"progress","current":..,"total":..}` während der Berechnung, zum Schluss genau `{"type":"result","geojson":{...}}` oder bei einem Subprozess-Fehler `{"type":"error","detail":"..."}` (siehe Design-Entscheidungen) |
 | `POST /api/relationen_anzahl` | Anzahl der Relationen für die Aufwandsanzeige (gleiches Schema wie die Vorschau, kein GraphHopper nötig) |
 | `POST /api/verflechtungsmatrix` | Luftlinien-Vorschau der Relationen vor der Umlegung (Direktimport, kein GraphHopper nötig) |
+| `POST /api/vorrangnetz/kandidaten` | Experimentell. Nimmt kompakte Ergebnisnetz-Features (`vfs`, `osm_way_ids`) und liefert je Way Geometrie und Kriterienwerte (`restriktionsfrei`, `unsensibel`, `anbaufrei`, `hvs`, `vfs`) aus `way_attribute.csv` |
+| `POST /api/vorrangnetz/export_gpkg` | Experimentell. Schreibt alle Kandidaten als GeoPackage (Layer `vorrangnetz` mit Feld `vorrang`/`manuell`, Layer `parameter` mit Quelle, Kriterien, Verknüpfung) |
 | `POST /api/segmentierung` | Zerlegt die übergebenen Ergebnisnetz-Features in einzelne OSM-Kanten mit VFS-/Verkehrsart-/Umfeldnutzungs-Attributen |
 | `POST /api/auswertung/verbindungsbezogen` | SAQ-Verteilung je Netzzustand (braucht kein `osm_network.csv`) |
 | `POST /api/auswertung/netzbezogen` | Netz-Kennzahlen je Netzzustand (Länge, Nutzart je ALKIS-Kategorie ohne Friedhof, Einwohner, Unfälle, Luftmessstellen) |
@@ -136,6 +139,22 @@ gemeinsames Modell mit den anderen dreien mehr, um diesen export-eigenen
 Parameter nicht in unbeteiligte Endpunkte zu tragen).
 
 ## Design-Entscheidungen (nicht aus dem Code allein ersichtlich)
+
+- **Vorrangnetz (experimentell, eigene Seite `vorrangnetz.html`/`vorrangnetz.js`)**:
+  Der Knopf ★ in der Ergebnisliste übergibt ein Ergebnisnetz per
+  `localStorage` (Schlüssel `lkw_vorrang_uebergabe`, je Way nur die höchste
+  VFS, keine Geometrien) und öffnet die Seite in einem eigenen Fenster. Die
+  Kriterien (Restriktionsfrei, Unsensibel, Anbaufrei, Hauptverkehrsstraße,
+  VFS I–III) werden im Frontend mit **ODER** verknüpft; manuelle Korrekturen je
+  Way (Klick) werden nur gespeichert, wenn sie vom Kriterienergebnis
+  abweichen. Segment = einzelner OSM-Way. Hauptverkehrsstraße = OSM-`highway`
+  motorway bis tertiary (inkl. `_link`). Restriktionsfrei und Anbaufrei
+  stammen aus `way_attribute.csv`: Restriktionen für den Bemessungs-Lkw
+  (hgv/motor_vehicle/vehicle/access = no/private → verbot, destination/
+  delivery/customers → anlieger, Richtungssperre, Grenzwerte unter 40 t /
+  2,55 m / 4,0 m / 18,75 m → begrenzung); anbaufrei = kein ALKIS-Gebäude
+  (Nutzung „Gebäude“, nicht unterirdisch) im Umkreis von 15 m. Die Tabelle
+  gilt für den Netzstand, aus dem sie erzeugt wurde.
 
 - **Momentaufnahme-Pattern**: Segmentierung und Auswertung berechnen sich
   ausschließlich per Knopfdruck aus dem *zu diesem Zeitpunkt* ausgewählten

@@ -1702,6 +1702,44 @@ function renderAuswertungAuswahlListe() {
   });
 }
 
+// Experimentell: uebergibt ein Ergebnisnetz an die Seite vorrangnetz.html
+// (eigenes Fenster) per localStorage. Uebergeben wird nur je Way die hoechste
+// VFS (kompakt, ohne Geometrien); Geometrie und Attribute ergaenzt das Backend.
+const VORRANG_UEBERGABE_KEY = "lkw_vorrang_uebergabe";
+
+function oeffneVorrangnetz(ergebnis) {
+  const rang = { I: 0, II: 1, III: 2, IV: 3 };
+  const besteVfs = new Map();
+  ergebnis.geojson.features.forEach((f) => {
+    const p = f.properties || {};
+    if (!(p.vfs in rang)) return;
+    (p.osm_way_ids || []).forEach((id) => {
+      const alt = besteVfs.get(id);
+      if (alt === undefined || rang[p.vfs] < rang[alt]) besteVfs.set(id, p.vfs);
+    });
+  });
+  if (besteVfs.size === 0) {
+    alert("Dieses Ergebnisnetz enthält keine OSM-Ways.");
+    return;
+  }
+  const gruppen = {};
+  besteVfs.forEach((vfs, id) => {
+    (gruppen[vfs] = gruppen[vfs] || []).push(id);
+  });
+  const features = Object.entries(gruppen).map(([vfs, ids]) => ({
+    type: "Feature",
+    properties: { vfs, osm_way_ids: ids },
+    geometry: null,
+  }));
+  try {
+    localStorage.setItem(VORRANG_UEBERGABE_KEY, JSON.stringify({ label: ergebnis.label, features }));
+  } catch (err) {
+    alert("Übergabe an das Vorrangnetz-Fenster fehlgeschlagen: " + err.message);
+    return;
+  }
+  window.open("vorrangnetz.html", "lkw_vorrangnetz");
+}
+
 function renderErgebnisListe() {
   document.getElementById("ergebnisse-count").textContent = state.ergebnisse.length;
   const list = document.getElementById("ergebnisse-list");
@@ -1750,6 +1788,13 @@ function renderErgebnisListe() {
     runterBtn.disabled = index === state.ergebnisse.length - 1;
     runterBtn.onclick = () => moveErgebnis(e.id, 1);
     aktionen.appendChild(runterBtn);
+
+    const vorrangBtn = document.createElement("button");
+    vorrangBtn.className = "ergebnis-move-btn";
+    vorrangBtn.textContent = "★";
+    vorrangBtn.title = "Vorrangnetz aus diesem Ergebnisnetz ableiten (öffnet neues Fenster)";
+    vorrangBtn.onclick = () => oeffneVorrangnetz(e);
+    aktionen.appendChild(vorrangBtn);
 
     const btn = document.createElement("button");
     btn.textContent = "×";

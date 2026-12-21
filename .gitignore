@@ -8,3 +8,4 @@ osm_network.csv
 *.gpkg
 *.geojson
 .DS_Store
+way_attribute.csv

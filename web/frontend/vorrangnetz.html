@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<title>Vorrangnetz ableiten – Lkw-NetzplanerNRW (experimentell)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link href="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.css" rel="stylesheet" />
+<script src="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; font-family: sans-serif; font-size: 14px; }
+  #app { display: flex; height: 100%; }
+  #map { flex: 1 1 auto; }
+  #panel { width: 340px; flex: 0 0 auto; overflow-y: auto; padding: 12px; box-sizing: border-box;
+           border-left: 1px solid #ccc; background: #fafafa; }
+  #panel h2 { font-size: 15px; margin: 0 0 4px; }
+  #panel h3 { font-size: 13px; margin: 16px 0 4px; }
+  .hint { color: #666; font-size: 12px; margin: 0 0 8px; }
+  .badge { display: inline-block; background: #fde68a; color: #7c4a00; font-size: 11px; padding: 1px 6px;
+           border-radius: 8px; margin-left: 6px; vertical-align: middle; }
+  .kriterium { display: block; margin: 4px 0; }
+  .kriterium small { color: #666; display: block; margin-left: 22px; }
+  .box { border: 1px solid #ddd; border-radius: 4px; padding: 8px; margin-top: 8px; background: #fff; }
+  .box button { width: 100%; padding: 6px; cursor: pointer; margin-top: 4px; }
+  .box input[type=text] { width: 100%; box-sizing: border-box; }
+  .legende span.linie { display: inline-block; width: 28px; height: 0; vertical-align: middle; margin-right: 6px; }
+  .legende div { margin: 3px 0; }
+  #status { color: #a00; font-size: 12px; margin-top: 6px; }
+  #info td { padding: 1px 6px 1px 0; vertical-align: top; }
+  #info td:first-child { color: #666; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="map"></div>
+  <div id="panel">
+    <h2>Vorrangnetz ableiten<span class="badge">experimentell</span></h2>
+    <p class="hint" id="quelle">Lade Ergebnisnetz ...</p>
+
+    <h3>Kriterien</h3>
+    <p class="hint">Ein Segment (OSM-Way) wird als Vorrangroute markiert, wenn mindestens eines der angehakten Kriterien zutrifft.</p>
+    <label class="kriterium"><input type="checkbox" data-kriterium="restriktionsfrei" /> Restriktionsfrei
+      <small>keine SEVAS-/OSM-Beschränkung für den Bemessungs-Lkw, auch kein „Anlieger frei“</small></label>
+    <label class="kriterium"><input type="checkbox" data-kriterium="unsensibel" /> Unsensibel
+      <small>nicht als sensibel gekennzeichnet (Wohnen, Mischgebiet u. a. im Umkreis von 15 m)</small></label>
+    <label class="kriterium"><input type="checkbox" data-kriterium="anbaufrei" /> Anbaufrei
+      <small>kein Gebäude im Umkreis von 15 m</small></label>
+    <label class="kriterium"><input type="checkbox" data-kriterium="hvs" /> Hauptverkehrsstraße
+      <small>Autobahn bis Kreisstraße</small></label>
+    <label class="kriterium"><input type="checkbox" data-kriterium="vfs_i_iii" /> Verbindungsfunktionsstufe I bis III
+      <small>nur gut geeignete Kandidaten des Netzes</small></label>
+
+    <h3>Auswahl</h3>
+    <div class="box">
+      <div id="statistik">–</div>
+      <p class="hint" style="margin-top:6px">Ein Klick auf ein Segment nimmt es in das Vorrangnetz auf oder entfernt es.</p>
+      <button type="button" id="reset-btn" disabled>Manuelle Änderungen zurücksetzen</button>
+    </div>
+    <div class="box legende">
+      <div><span class="linie" style="border-top: 5px solid #1b9e77"></span>Vorrangnetz</div>
+      <div><span class="linie" style="border-top: 5px solid #1f78b4"></span>manuell hinzugefügt</div>
+      <div><span class="linie" style="border-top: 5px solid #e31a1c"></span>manuell entfernt</div>
+      <div><span class="linie" style="border-top: 3px solid #999"></span>Ergebnisnetz, nicht markiert</div>
+    </div>
+    <div class="box">
+      <strong>Zuletzt angeklicktes Segment</strong>
+      <table id="info"><tr><td colspan="2" class="hint">noch keines</td></tr></table>
+    </div>
+
+    <h3>Export</h3>
+    <div class="box">
+      <p class="hint">GeoPackage mit allen Segmenten des Ergebnisnetzes. Das Feld <code>vorrang</code> trennt das Vorrangnetz vom Rest.</p>
+      <label>Dateiname <input type="text" id="dateiname" placeholder="optional, sonst automatisch erzeugt" /></label>
+      <button type="button" id="export-btn" disabled>Als GeoPackage exportieren</button>
+    </div>
+    <div id="status"></div>
+  </div>
+</div>
+<script src="vorrangnetz.js"></script>
+</body>
+</html>
