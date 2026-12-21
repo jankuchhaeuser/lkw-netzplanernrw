@@ -28,6 +28,32 @@
   #status { color: #a00; font-size: 12px; margin-top: 6px; }
   #info td { padding: 1px 6px 1px 0; vertical-align: top; }
   #info td:first-child { color: #666; }
+  .tabs { display: flex; gap: 4px; margin: 10px 0 0; border-bottom: 1px solid #ccc; }
+  .tab { flex: 1; padding: 6px 8px; border: 1px solid transparent; border-bottom: none; background: none;
+         cursor: pointer; font-size: 13px; border-radius: 4px 4px 0 0; color: #555; }
+  .tab.aktiv { background: #fff; border-color: #ccc; color: #000; font-weight: 600; position: relative; top: 1px; }
+  .tab:disabled { cursor: default; opacity: .5; }
+  .slider-zeile { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  .slider-zeile input[type=range] { flex: 1; margin: 0; }
+  .slider-zeile output { min-width: 2.6em; text-align: right; font-weight: 600; }
+  .slider-skala { display: flex; justify-content: space-between; font-size: 11px; color: #666; }
+  .notiz { background: #f6f5f0; border-left: 3px solid #b8a96a; border-radius: 3px; padding: 6px 8px;
+           margin-top: 8px; font-size: 12px; color: #444; }
+  .notiz p { margin: 0 0 4px; }
+  details > summary { cursor: pointer; color: #555; font-size: 12px; margin-top: 4px; }
+  details p { margin: 4px 0; font-size: 12px; color: #444; }
+  button.primaer { background: #1b9e77; color: #fff; border: none; border-radius: 4px; padding: 7px; font-weight: 600; }
+  button.primaer:disabled { background: #9bb; cursor: default; }
+  button.link { background: none; border: none; padding: 0; color: #0b5cad; cursor: pointer; text-decoration: underline;
+                font-size: inherit; width: auto; margin: 0; }
+  progress { width: 100%; margin-top: 6px; }
+  table.kennzahlen { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.kennzahlen th { text-align: right; font-weight: 600; color: #555; padding: 2px 0 2px 6px; white-space: nowrap; }
+  table.kennzahlen th:first-child { text-align: left; padding-left: 0; }
+  table.kennzahlen td { text-align: right; padding: 2px 0 2px 6px; border-top: 1px solid #eee; white-space: nowrap; }
+  table.kennzahlen td:first-child { text-align: left; padding-left: 0; color: #444; white-space: normal; }
+  .legende .stufe { display: inline-block; width: 28px; height: 10px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+  .veraltet { color: #a15c00; font-size: 12px; margin-top: 6px; }
 </style>
 </head>
 <body>
@@ -36,7 +62,12 @@
   <div id="panel">
     <h2>Vorrangnetz ableiten<span class="badge">experimentell</span></h2>
     <p class="hint" id="quelle">Lade Ergebnisnetz ...</p>
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab aktiv" role="tab" data-tab="vorrang">1 · Vorrangnetz</button>
+      <button type="button" class="tab" role="tab" data-tab="wirkung">2 · Wirkung</button>
+    </div>
 
+    <div id="tab-vorrang">
     <h3>Kriterien</h3>
     <label class="kriterium fest"><input type="checkbox" checked disabled /> Restriktionsfrei (immer)
       <small>Strecken mit Lkw-Durchfahrtsbeschränkungen sowie allgemeinen Durchfahrtsbeschränkungen gehören nie zum Vorrangnetz.</small></label>
@@ -87,9 +118,53 @@
       <label>Dateiname <input type="text" id="dateiname" placeholder="optional, sonst automatisch erzeugt" /></label>
       <button type="button" id="export-btn" disabled>Als GeoPackage exportieren</button>
     </div>
+    </div>
+
+    <div id="tab-wirkung" hidden>
+      <h3>Wirkung auf die Navigation</h3>
+      <p class="hint" id="wirkung-intro">Die Relationen der Eingangsmatrix werden auf das OSM-Straßennetz umgelegt: einmal ohne (Nullfall) und einmal mit Vorrangnetz. Die Kantenfarbe zeigt, ob eine Kante gegenüber dem Nullfall mehr oder weniger Relationen aufnimmt.</p>
+
+      <p class="hint" id="wirkung-eingang" style="margin:0"></p>
+      <div class="box">
+        <label for="einfluss"><strong>Einfluss des Vorrangnetzes auf das Routing</strong></label>
+        <div class="slider-zeile">
+          <input type="range" id="einfluss" min="0" max="1" step="0.05" value="0.75" />
+          <output id="einfluss-wert" for="einfluss">0,75</output>
+        </div>
+        <div class="slider-skala"><span>0 · kein Einfluss</span><span>1 · maximal</span></div>
+        <p class="hint" id="einfluss-erklaerung" style="margin:6px 0 0"></p>
+        <p class="hint" style="margin:2px 0 8px">Empfehlung: <span id="einfluss-empfehlung-wert">0,75</span>
+          <button type="button" class="link" id="einfluss-empfehlung">übernehmen</button></p>
+        <button type="button" class="primaer" id="wirkung-btn" disabled>Wirkung berechnen</button>
+        <progress id="wirkung-fortschritt" max="1" value="0" hidden></progress>
+        <div class="veraltet" id="wirkung-veraltet" hidden>Das Vorrangnetz wurde seit der Berechnung geändert. Bitte neu berechnen.</div>
+      </div>
+
+      <div class="notiz">
+        <p><strong>Hinweis:</strong> Ob und wie stark ein Vorrangnetz bei der Routenwahl berücksichtigt wird, hängt von der Implementierung des jeweiligen Navigationsanbieters ab. Die Berechnung bildet eine übliche Umsetzung ab (Anhebung des Widerstands des übrigen Netzes über die Priority in GraphHopper) und ist keine Prognose für ein bestimmtes Produkt.</p>
+        <details>
+          <summary>Verlagerungswirkung</summary>
+          <p>Je nach Nutzerdichte der Anwendungen kann das Vorrangnetz zusätzlichen Verkehr aufnehmen müssen. Es sollte dafür geeignet sein oder ertüchtigt werden; eine begleitende Evaluation der Verlagerungswirkung wird empfohlen (Kuchhäuser 2026).</p>
+        </details>
+        <details>
+          <summary>Begründung des Empfehlungswerts</summary>
+          <p>Der Wert 0,75 entspricht einer Priority von 0,25 für das übrige Netz, also einem Widerstandsverhältnis von 1 : 4. Anbieter veröffentlichen ihre Gewichte kaum einheitlich. Als Anhaltspunkt dient PTV xServer: Für bevorzugte Strecken („Preferred Routes“) ist dort ein Bonus von −75 % auf die Segmentkosten hinterlegt, ebenfalls ein Verhältnis von 1 : 4
+            (<a href="https://xserver2-dashboard.cloud.ptvgroup.com/dashboard/Content/TechnicalConcepts/FeatureLayer/PTV_PreferredRoutes.htm" target="_blank" rel="noopener">PTV PreferredRoutes</a>).
+            Die GraphHopper-Dokumentation nutzt für Priorities Beispielwerte zwischen 0,1 und 0,8
+            (<a href="https://github.com/graphhopper/graphhopper/blob/master/docs/core/custom-models.md" target="_blank" rel="noopener">Custom Models</a>).
+            HERE führt bevorzugte Lkw-Strecken als Netzattribut, nennt aber keine Gewichte.</p>
+          <p>Weil der Wert je Anbieter abweicht, sollte die Wirkung für mehrere Einstellungen geprüft werden, z. B. 0,25 · 0,5 · 0,75.</p>
+        </details>
+      </div>
+
+      <h3>Ergebnis</h3>
+      <div class="box" id="wirkung-ergebnis"><span class="hint">noch nicht berechnet</span></div>
+      <div class="box legende" id="wirkung-legende" hidden></div>
+    </div>
     <div id="status"></div>
   </div>
 </div>
 <script src="vorrangnetz.js"></script>
+<script src="vorrangnetz_wirkung.js"></script>
 </body>
 </html>

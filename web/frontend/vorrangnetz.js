@@ -38,6 +38,8 @@ const map = new maplibregl.Map({
 map.addControl(new maplibregl.NavigationControl(), "top-left");
 
 let quelleLabel = "";
+let aktiverTab = "vorrang"; // "vorrang" | "wirkung", siehe vorrangnetz_wirkung.js
+let relationen = []; // Eingangsmatrix des Ergebnisnetzes: [{von:[lon,lat], bis:[lon,lat], verkehrsart}]
 let kandidaten = []; // GeoJSON-Features des Ergebnisnetzes
 const manuell = new Map(); // osm_id -> true (hinzugefuegt) | false (entfernt)
 // OSM-Ways ausserhalb des Ergebnisnetzes, von Hand aufgenommen: osm_id -> Feature
@@ -128,6 +130,7 @@ function aktualisiere() {
   document.getElementById("reset-btn").disabled = manuell.size === 0 && extras.size === 0;
   document.getElementById("export-btn").disabled = kandidaten.length === 0;
   planeOsmNetz();
+  if (typeof wirkungAktualisiert === "function") wirkungAktualisiert();
 }
 
 function zeigeInfo(props) {
@@ -163,6 +166,7 @@ async function ladeKandidaten() {
     return;
   }
   quelleLabel = uebergabe.label || "";
+  relationen = uebergabe.relationen || [];
   document.getElementById("quelle").innerHTML = `Quelle: <strong>${quelleLabel.replace(/</g, "&lt;")}</strong>`;
   const response = await fetch("/api/vorrangnetz/kandidaten", {
     method: "POST",
@@ -197,7 +201,7 @@ function ladeRestriktionen() {
   const cb = document.getElementById("restriktionen-cb");
   const hinweis = document.getElementById("restriktionen-hinweis");
   const quelle = map.getSource("restriktionen");
-  if (!quelle) return;
+  if (!quelle || aktiverTab !== "vorrang") return;
   if (!cb.checked) {
     quelle.setData({ type: "FeatureCollection", features: [] });
     hinweis.textContent = "";
@@ -233,7 +237,7 @@ function ladeOsmNetz() {
   const cb = document.getElementById("osmnetz-cb");
   const hinweis = document.getElementById("osmnetz-hinweis");
   const quelle = map.getSource("osmnetz");
-  if (!quelle) return;
+  if (!quelle || aktiverTab !== "vorrang") return;
   const leer = { type: "FeatureCollection", features: [] };
   if (!cb.checked) {
     quelle.setData(leer);

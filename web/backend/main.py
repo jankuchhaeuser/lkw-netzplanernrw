@@ -13,6 +13,7 @@ Start (Entwicklung):
     uvicorn main:app --reload
 """
 
+import hashlib
 import io
 import json
 import os
@@ -22,11 +23,15 @@ import subprocess
 import sys
 import tempfile
 import time
+import threading
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Literal, Optional
 
+import numpy as np
 import geopandas as gpd
 import pandas as pd
 import requests
@@ -1394,5 +1399,307 @@ def vorrangnetz_export_gpkg(req: VorrangExportRequest):
         filename=dateiname,
         background=BackgroundTask(shutil.rmtree, tmpdir, ignore_errors=True),
     )
+# --- Vorrangnetz: Wirkung auf die Navigation (experimentell) ------------------
+# Die Relationen des Ergebnisnetzes (Eingangsmatrix) werden zweimal ueber
+# GraphHopper auf das OSM-Netz umgelegt: ohne Vorrangnetz (Nullfall) und mit
+# einer Priority auf dem uebrigen Netz (Custom Model, "priority" je Kante).
+# Wie stark ein Navigationsanbieter ein Vorrangnetz tatsaechlich beruecksichtigt,
+# ist von dessen Implementierung abhaengig (Dissertation, Kap. zu Positivnetzen);
+# der Einfluss ist daher ein Parameter und keine Prognose eines Produkts.
+
+WIRKUNG_PROFIL = os.environ.get("LKW_GH_PROFILE", "truck_40t")
+WIRKUNG_MIN_PRIORITY = 0.05  # nie 0: sonst waeren Start/Ziel abseits des Vorrangnetzes unerreichbar
+# GraphHopper lehnt Custom Models ab 100000 Zeichen ab (HTTP 400 "Custom Model too big");
+# lange "||"-Ketten sind zudem in Janino rekursiv -> in Bloecken (else_if) von 150 Termen.
+WIRKUNG_MODELL_MAX_ZEICHEN = 92000
+WIRKUNG_BLOCK_TERME = 150
+WIRKUNG_WORKER = 6
+WIRKUNG_MAX_RELATIONEN = 5000
+WIRKUNG_NULLFALL_CACHE_MAX = 3
+_wirkung_nullfall_cache = {}
+_wirkung_lock = threading.Lock()
+# Eine gemeinsame Session mit Verbindungspool: unter Windows kostet jeder neue
+# Verbindungsaufbau zu "localhost" ca. 2 s (IPv6-Versuch), wiederverwendete
+# Verbindungen ca. 10 ms. Deshalb zusaetzlich 127.0.0.1 statt localhost.
+_wirkung_session = requests.Session()
+_wirkung_session.mount("http://", requests.adapters.HTTPAdapter(pool_connections=4, pool_maxsize=WIRKUNG_WORKER * 2))
+
+
+class WirkungRelation(BaseModel):
+    von: list[float] = Field(min_length=2, max_length=2)  # [lon, lat]
+    bis: list[float] = Field(min_length=2, max_length=2)
+
+
+class WirkungRequest(BaseModel):
+    relationen: list[WirkungRelation] = Field(min_length=1)
+    vorrang_way_ids: list[int]
+    einfluss: float = Field(ge=0.0, le=1.0)
+
+
+def _wirkung_priority(einfluss):
+    return round(max(WIRKUNG_MIN_PRIORITY, 1.0 - float(einfluss)), 3)
+
+
+def _wirkung_terme(way_ids):
+    """Bedingungsterme fuer eine Menge von Way-IDs. Aufeinanderfolgende IDs des
+    gesamten Netzes (Rang in _way_gdf) werden ab drei Stueck zu einem Bereich
+    zusammengefasst; das spart Zeichen im Custom Model."""
+    ids = np.unique(np.asarray(list(way_ids), dtype=np.int64))
+    universum = _wirkung_universum()
+    pos = np.searchsorted(universum, ids)
+    bekannt = (pos < len(universum)) & (universum[np.minimum(pos, len(universum) - 1)] == ids)
+    terme = []
+    i = 0
+    n = len(ids)
+    while i < n:
+        j = i
+        if bekannt[i]:
+            while j + 1 < n and bekannt[j + 1] and pos[j + 1] == pos[j] + 1:
+                j += 1
+        if j - i + 1 >= 3:
+            terme.append("(osm_way_id>={0}&&osm_way_id<={1})".format(int(ids[i]), int(ids[j])))
+        else:
+            for k in range(i, j + 1):
+                terme.append("osm_way_id=={0}".format(int(ids[k])))
+        i = j + 1
+    return terme
+
+
+_wirkung_universum_cache = {}
+
+
+def _wirkung_universum():
+    if "ids" not in _wirkung_universum_cache:
+        _wirkung_universum_cache["ids"] = np.sort(_way_gdf.index.to_numpy(dtype=np.int64))
+    return _wirkung_universum_cache["ids"]
+
+
+def _wirkung_zeichen(terme):
+    return sum(len(t) + 2 for t in terme)
+
+
+def _wirkung_modell(terme, priority):
+    """Custom Model: Vorrang-Ways unveraendert, alle uebrigen Kanten mit
+    multiply_by=priority (GraphHopper: Kantengewicht = Zeit / Priority + ...)."""
+    bloecke = [terme[i:i + WIRKUNG_BLOCK_TERME] for i in range(0, len(terme), WIRKUNG_BLOCK_TERME)]
+    statements = [
+        {"if" if i == 0 else "else_if": "||".join(block), "multiply_by": "1.0"}
+        for i, block in enumerate(bloecke)
+    ]
+    statements.append({"else": "", "multiply_by": "{0}".format(priority)})
+    return {"priority": statements}
+
+
+_WIRKUNG_MODELL_NULLFALL = {"priority": [{"if": "angebaut_sensibel == YES", "multiply_by": "1.0"}]}
+
+
+def _wirkung_haversine_m(lon, lat):
+    lon = np.radians(lon)
+    lat = np.radians(lat)
+    dlon = np.diff(lon)
+    dlat = np.diff(lat)
+    a = np.sin(dlat / 2) ** 2 + np.cos(lat[:-1]) * np.cos(lat[1:]) * np.sin(dlon / 2) ** 2
+    return 2 * 6371008.8 * np.arcsin(np.sqrt(a))
+
+
+def _wirkung_route(rel, modell):
+    """Eine Relation ueber GraphHopper routen. Liefert dict mit Laenge/Zeit und
+    der je OSM-Way gefahrenen Strecke, oder None, wenn keine Route gefunden wurde."""
+    payload = {
+        "points": [list(rel.von), list(rel.bis)],
+        "profile": WIRKUNG_PROFIL,
+        "instructions": False,
+        "points_encoded": False,
+        "custom_model": modell,
+        "ch.disable": True,
+        "details": ["osm_way_id"],
+        "algorithm": "astarbi",
+    }
+    try:
+        antwort = _wirkung_session.post(GH_URL.replace("//localhost", "//127.0.0.1").rstrip("/") + "/route", json=payload, timeout=60)
+    except requests.RequestException:
+        return None
+    if antwort.status_code != 200:
+        return None
+    pfad = antwort.json()["paths"][0]
+    koordinaten = np.asarray(pfad["points"]["coordinates"], dtype=float)
+    if len(koordinaten) < 2:
+        return None
+    kum = np.concatenate([[0.0], np.cumsum(_wirkung_haversine_m(koordinaten[:, 0], koordinaten[:, 1]))])
+    ways = {}
+    for von, bis, way_id in pfad.get("details", {}).get("osm_way_id", []):
+        if way_id is None or way_id <= 0:
+            continue
+        ways[int(way_id)] = ways.get(int(way_id), 0.0) + float(kum[bis] - kum[von])
+    return {"distanz_m": float(pfad["distance"]), "zeit_s": float(pfad["time"]) / 1000.0, "ways": ways}
+
+
+def _wirkung_korridor_terme(rel, vorrang_ids, vorrang_zentren):
+    """Reicht das Custom-Model-Limit fuer die komplette Vorrangnetz-Liste nicht
+    aus, werden je Relation nur die Ways beruecksichtigt, die der Luftlinie
+    von Start zu Ziel am naechsten liegen (so viele, wie ins Limit passen)."""
+    lon0, lat0 = rel.von
+    lon1, lat1 = rel.bis
+    breite = np.cos(np.radians((lat0 + lat1) / 2))
+    p = np.stack([(vorrang_zentren[:, 0] - lon0) * breite, vorrang_zentren[:, 1] - lat0], axis=1)
+    d = np.array([(lon1 - lon0) * breite, lat1 - lat0])
+    laenge2 = float(d @ d) or 1e-12
+    t = np.clip((p @ d) / laenge2, 0.0, 1.0)
+    abstand = np.linalg.norm(p - t[:, None] * d[None, :], axis=1)
+    reihenfolge = np.argsort(abstand)
+    anzahl = min(len(reihenfolge), 4500)
+    while anzahl > 0:
+        terme = _wirkung_terme(vorrang_ids[reihenfolge[:anzahl]])
+        if _wirkung_zeichen(terme) <= WIRKUNG_MODELL_MAX_ZEICHEN:
+            return terme
+        anzahl = int(anzahl * 0.85)
+    return []
+
+
+def _wirkung_relationen_schluessel(relationen):
+    roh = json.dumps([[r.von, r.bis] for r in relationen], separators=(",", ":"))
+    return hashlib.sha1(roh.encode("utf-8")).hexdigest()
+
+
+@app.post("/api/vorrangnetz/wirkung")
+def vorrangnetz_wirkung(req: WirkungRequest):
+    _way_gdf_pruefen()
+    if len(req.relationen) > WIRKUNG_MAX_RELATIONEN:
+        raise HTTPException(400, "Zu viele Relationen ({0}, maximal {1}).".format(len(req.relationen), WIRKUNG_MAX_RELATIONEN))
+    vorrang_ids = np.unique(np.asarray([i for i in req.vorrang_way_ids if i in _way_gdf.index], dtype=np.int64))
+    if len(vorrang_ids) == 0 and req.einfluss > 0:
+        raise HTTPException(400, "Das Vorrangnetz enthält keine Segmente.")
+
+    relationen = req.relationen
+    priority = _wirkung_priority(req.einfluss)
+    vorrang_menge = set(int(i) for i in vorrang_ids)
+
+    def _stream():
+        anzahl = len(relationen)
+        schluessel = _wirkung_relationen_schluessel(relationen)
+        with _wirkung_lock:
+            nullfall = _wirkung_nullfall_cache.get(schluessel)
+        phasen = []
+        if nullfall is None:
+            phasen.append("nullfall")
+        if req.einfluss > 0:
+            phasen.append("vorrang")
+        gesamt = anzahl * len(phasen)
+        erledigt = 0
+
+        executor = ThreadPoolExecutor(max_workers=WIRKUNG_WORKER)
+        gekappt = 0
+        try:
+            def _lauf(modelle):
+                nonlocal erledigt
+                ergebnis = [None] * anzahl
+                futures = {executor.submit(_wirkung_route, relationen[i], modelle(i)): i for i in range(anzahl)}
+                for future in as_completed(futures):
+                    ergebnis[futures[future]] = future.result()
+                    erledigt += 1
+                    yield {"type": "progress", "current": erledigt, "total": gesamt}
+                yield ergebnis
+
+            if nullfall is None:
+                for teil in _lauf(lambda i: _WIRKUNG_MODELL_NULLFALL):
+                    if isinstance(teil, list):
+                        nullfall = teil
+                    else:
+                        yield json.dumps(teil) + "\n"
+                with _wirkung_lock:
+                    if len(_wirkung_nullfall_cache) >= WIRKUNG_NULLFALL_CACHE_MAX:
+                        _wirkung_nullfall_cache.pop(next(iter(_wirkung_nullfall_cache)))
+                    _wirkung_nullfall_cache[schluessel] = nullfall
+
+            if req.einfluss > 0:
+                terme_alle = _wirkung_terme(vorrang_ids)
+                passt = _wirkung_zeichen(terme_alle) <= WIRKUNG_MODELL_MAX_ZEICHEN
+                modell_alle = _wirkung_modell(terme_alle, priority) if passt else None
+                zentren = None
+                if not passt:
+                    teil_gdf = _way_gdf.loc[vorrang_ids]
+                    grenzen = teil_gdf.geometry.bounds  # Mittelpunkt der Bounding Box genuegt fuer die Naehe zur Luftlinie
+                    zentren = np.stack([(grenzen["minx"] + grenzen["maxx"]).to_numpy() / 2, (grenzen["miny"] + grenzen["maxy"]).to_numpy() / 2], axis=1)
+                    gekappt = anzahl
+
+                def _modell_je_relation(i):
+                    if passt:
+                        return modell_alle
+                    terme = _wirkung_korridor_terme(relationen[i], vorrang_ids, zentren)
+                    return _wirkung_modell(terme, priority) if terme else _WIRKUNG_MODELL_NULLFALL
+
+                for teil in _lauf(_modell_je_relation):
+                    if isinstance(teil, list):
+                        szenario = teil
+                    else:
+                        yield json.dumps(teil) + "\n"
+            else:
+                szenario = nullfall
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
+
+        # Auswertung ----------------------------------------------------------
+        n0, n1 = Counter(), Counter()
+        km0 = km1 = zeit0 = zeit1 = 0.0
+        vorrang_km0 = vorrang_km1 = 0.0
+        geaendert = ok = 0
+        max_zuschlag = 0.0
+        for r0, r1 in zip(nullfall, szenario):
+            if r0 is None or r1 is None:
+                continue
+            ok += 1
+            km0 += r0["distanz_m"]; km1 += r1["distanz_m"]
+            zeit0 += r0["zeit_s"]; zeit1 += r1["zeit_s"]
+            n0.update(r0["ways"].keys()); n1.update(r1["ways"].keys())
+            vorrang_km0 += sum(l for w, l in r0["ways"].items() if w in vorrang_menge)
+            vorrang_km1 += sum(l for w, l in r1["ways"].items() if w in vorrang_menge)
+            if set(r0["ways"]) != set(r1["ways"]):
+                geaendert += 1
+            if r0["zeit_s"] > 0:
+                max_zuschlag = max(max_zuschlag, r1["zeit_s"] / r0["zeit_s"] - 1.0)
+
+        if ok == 0:
+            yield json.dumps({"type": "error", "detail": "Für keine Relation konnte eine Route berechnet werden (GraphHopper erreichbar?)."}) + "\n"
+            return
+
+        way_ids = sorted(set(n0) | set(n1))
+        vorhanden = [i for i in way_ids if i in _way_gdf.index]
+        teil_gdf = _way_gdf.loc[vorhanden]
+        features = []
+        for way_id, row in teil_gdf.iterrows():
+            feature = _way_feature(row, row.geometry)
+            props = feature["properties"]
+            props.update({"n0": n0.get(way_id, 0), "n1": n1.get(way_id, 0),
+                          "diff": n1.get(way_id, 0) - n0.get(way_id, 0), "vorrang": way_id in vorrang_menge})
+            features.append(feature)
+
+        def _pct(neu, alt):
+            return round(100.0 * (neu / alt - 1.0), 1) if alt else 0.0
+
+        ergebnis = {
+            "type": "result",
+            "einfluss": req.einfluss,
+            "priority": priority,
+            "kennzahlen": {
+                "relationen": anzahl,
+                "berechnet": ok,
+                "fehlgeschlagen": anzahl - ok,
+                "geaendert": geaendert,
+                "km_nullfall": round(km0 / 1000.0, 1),
+                "km_vorrang": round(km1 / 1000.0, 1),
+                "km_aenderung_pct": _pct(km1, km0),
+                "zeit_nullfall_h": round(zeit0 / 3600.0, 2),
+                "zeit_vorrang_h": round(zeit1 / 3600.0, 2),
+                "zeit_aenderung_pct": _pct(zeit1, zeit0),
+                "max_zeitzuschlag_pct": round(100.0 * max_zuschlag, 1),
+                "vorrang_anteil_nullfall_pct": round(100.0 * vorrang_km0 / km0, 1) if km0 else 0.0,
+                "vorrang_anteil_vorrang_pct": round(100.0 * vorrang_km1 / km1, 1) if km1 else 0.0,
+                "relationen_gekuerzte_liste": gekappt,
+            },
+            "geojson": {"type": "FeatureCollection", "features": features},
+        }
+        yield json.dumps(ergebnis) + "\n"
+
+    return _AbbrechbarerStream(_stream(), media_type="application/x-ndjson")
 # Statisches Frontend zuletzt mounten, damit die /api/*-Routen oben Vorrang haben.
 app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")

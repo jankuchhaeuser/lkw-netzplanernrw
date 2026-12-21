@@ -234,6 +234,27 @@ ein eigenes Fenster, in dem aus diesem Netz ein Vorrangnetz abgeleitet wird:
 4. Unter „Export“ als GeoPackage speichern. Das Feld `vorrang` trennt das
    Vorrangnetz vom Rest des Ergebnisnetzes, `manuell` zeigt Handänderungen.
 
+### Wirkung auf die Navigation
+
+Im Reiter „2 · Wirkung“ lässt sich untersuchen, wie sich das Vorrangnetz auf die Routenwahl in einer
+Navigationssoftware auswirken kann:
+
+1. Die Relationen des Ergebnisnetzes (Eingangsmatrix) werden auf das OSM-Straßennetz umgelegt, einmal ohne
+   Vorrangnetz (Nullfall) und einmal mit Vorrangnetz.
+2. Der Regler „Einfluss des Vorrangnetzes auf das Routing“ (0 bis 1) legt fest, wie stark das übrige Netz
+   gemieden wird (GraphHopper-Priority 1 − Einfluss, mindestens 0,05). Empfohlen ist 0,75, das entspricht einem
+   Widerstandsverhältnis von 1 : 4 wie bei bevorzugten Strecken in PTV xServer. „übernehmen“ setzt den
+   Empfehlungswert.
+3. „Wirkung berechnen“ startet die Umlegung (abbrechbar). Die Kantenfarbe zeigt, ob eine Kante gegenüber dem
+   Nullfall mehr (rot) oder weniger Relationen (blau) aufnimmt; ein Klick auf eine Kante nennt die Zahlen. Das
+   Vorrangnetz ist grün unterlegt. Die Tabelle zeigt Fahrleistung, Fahrzeit und den Anteil des Vorrangnetzes an
+   der Fahrleistung. Ändert sich das Vorrangnetz oder der Regler, erscheint der Hinweis, neu zu berechnen.
+
+Hinweis: Wie stark ein Vorrangnetz tatsächlich berücksichtigt wird, hängt von der Implementierung des
+jeweiligen Navigationsanbieters ab. Die Berechnung ist keine Prognose für ein bestimmtes Produkt. Je nach
+Nutzerdichte kann das Vorrangnetz zusätzlichen Verkehr aufnehmen müssen; eine begleitende Evaluation der
+Verlagerungswirkung wird empfohlen (Kuchhäuser 2026).
+
 Voraussetzung ist die Datei `way_attribute.csv` im Projektordner.
 
 ## 13. Quellenangabe

@@ -1731,8 +1731,24 @@ function oeffneVorrangnetz(ergebnis) {
     properties: { vfs, osm_way_ids: ids },
     geometry: null,
   }));
+  // Eingangsmatrix: je Relation Start und Ziel der berechneten Route (fuer die
+  // Wirkungsanalyse im Vorrangnetz-Fenster)
+  const relationen = [];
+  const gesehen = new Set();
+  ergebnis.geojson.features.forEach((f) => {
+    const g = f.geometry;
+    const p = f.properties || {};
+    if (!g) return;
+    const koord = g.type === "LineString" ? g.coordinates : g.type === "MultiLineString" ? g.coordinates.flat() : null;
+    if (!koord || koord.length < 2) return;
+    if (p.id !== undefined && p.id !== null) {
+      if (gesehen.has(p.id)) return;
+      gesehen.add(p.id);
+    }
+    relationen.push({ von: koord[0].slice(0, 2), bis: koord[koord.length - 1].slice(0, 2), verkehrsart: p.verkehrsart || null });
+  });
   try {
-    localStorage.setItem(VORRANG_UEBERGABE_KEY, JSON.stringify({ label: ergebnis.label, features }));
+    localStorage.setItem(VORRANG_UEBERGABE_KEY, JSON.stringify({ label: ergebnis.label, features, relationen }));
   } catch (err) {
     alert("Übergabe an das Vorrangnetz-Fenster fehlgeschlagen: " + err.message);
     return;
