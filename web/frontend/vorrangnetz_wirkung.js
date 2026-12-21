@@ -56,7 +56,20 @@ function wirkungAktualisiert() {
   const anzahlVorrang = vorrangWayIds().length;
   document.getElementById("wirkung-eingang").textContent =
     `Eingangsmatrix: ${zahlDe(relationen.length)} Relationen · Vorrangnetz: ${zahlDe(anzahlVorrang)} Segmente`;
-  document.getElementById("wirkung-btn").disabled = !wirkungLaeuft && (relationen.length === 0 || anzahlVorrang === 0);
+  // Grund, falls die Berechnung nicht startbar ist (sonst wirkt der Knopf einfach "kaputt")
+  let grund = "";
+  if (!wirkungLaeuft) {
+    if (kandidaten.length === 0) grund = "Das Ergebnisnetz wird geladen oder wurde nicht übergeben.";
+    else if (relationen.length === 0) {
+      grund = "Für dieses Ergebnisnetz liegt keine Eingangsmatrix vor. Bitte die Hauptseite neu laden und dort bei dem Ergebnisnetz erneut auf „★ Vorrangnetz ableiten“ klicken.";
+    } else if (anzahlVorrang === 0) {
+      grund = "Das Vorrangnetz enthält keine Segmente. In Reiter 1 Kriterien lockern oder Segmente aufnehmen.";
+    }
+  }
+  document.getElementById("wirkung-btn").disabled = !wirkungLaeuft && grund !== "";
+  const grundEl = document.getElementById("wirkung-grund");
+  grundEl.textContent = grund;
+  grundEl.hidden = grund === "";
   document.getElementById("wirkung-veraltet").hidden = !(wirkungErgebnis && wirkungStand !== wirkungSignatur());
 }
 
@@ -297,3 +310,4 @@ document.getElementById("wirkung-btn").onclick = berechneWirkung;
 document.getElementById("einfluss-empfehlung-wert").textContent = zahlDe(EINFLUSS_EMPFEHLUNG, 2);
 document.getElementById("einfluss").value = EINFLUSS_EMPFEHLUNG;
 zeigeEinfluss();
+wirkungAktualisiert();
