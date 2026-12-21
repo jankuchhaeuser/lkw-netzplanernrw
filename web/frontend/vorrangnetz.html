@@ -19,6 +19,7 @@
            border-radius: 8px; margin-left: 6px; vertical-align: middle; }
   .kriterium { display: block; margin: 4px 0; }
   .kriterium small { color: #666; display: block; margin-left: 22px; }
+  .kriterium.fest { color: #444; }
   .box { border: 1px solid #ddd; border-radius: 4px; padding: 8px; margin-top: 8px; background: #fff; }
   .box button { width: 100%; padding: 6px; cursor: pointer; margin-top: 4px; }
   .box input[type=text] { width: 100%; box-sizing: border-box; }
@@ -37,9 +38,9 @@
     <p class="hint" id="quelle">Lade Ergebnisnetz ...</p>
 
     <h3>Kriterien</h3>
-    <p class="hint">Ein Segment (OSM-Way) wird als Vorrangroute markiert, wenn mindestens eines der angehakten Kriterien zutrifft.</p>
-    <label class="kriterium"><input type="checkbox" data-kriterium="restriktionsfrei" /> Restriktionsfrei
-      <small>keine SEVAS-/OSM-Beschränkung für den Bemessungs-Lkw, auch kein „Anlieger frei“</small></label>
+    <label class="kriterium fest"><input type="checkbox" checked disabled /> Restriktionsfrei (immer)
+      <small>Strecken mit Fahrverbot, „Anlieger frei“, Richtungssperre oder Grenzwerten unter den Maßen des Bemessungs-Lkw gehören nie zum Vorrangnetz.</small></label>
+    <p class="hint" style="margin-top:8px">Alle angehakten Kriterien müssen zutreffen. Je mehr Haken, desto kleiner der Vorschlag.</p>
     <label class="kriterium"><input type="checkbox" data-kriterium="unsensibel" /> Unsensibel
       <small>nicht als sensibel gekennzeichnet (Wohnen, Mischgebiet u. a. im Umkreis von 15 m)</small></label>
     <label class="kriterium"><input type="checkbox" data-kriterium="anbaufrei" /> Anbaufrei
@@ -52,14 +53,22 @@
     <h3>Auswahl</h3>
     <div class="box">
       <div id="statistik">–</div>
-      <p class="hint" style="margin-top:6px">Ein Klick auf ein Segment nimmt es in das Vorrangnetz auf oder entfernt es.</p>
+      <p class="hint" style="margin-top:6px">Der Vorschlag lässt sich von Hand ändern: Ein Klick auf ein Segment nimmt es in das Vorrangnetz auf oder entfernt es.</p>
       <button type="button" id="reset-btn" disabled>Manuelle Änderungen zurücksetzen</button>
+    </div>
+
+    <h3>Karte</h3>
+    <div class="box">
+      <label><input type="checkbox" id="restriktionen-cb" checked /> Restriktionen anzeigen (SEVAS/OSM)</label>
+      <p class="hint" id="restriktionen-hinweis" style="margin:4px 0 0"></p>
     </div>
     <div class="box legende">
       <div><span class="linie" style="border-top: 5px solid #1b9e77"></span>Vorrangnetz</div>
       <div><span class="linie" style="border-top: 5px solid #1f78b4"></span>manuell hinzugefügt</div>
       <div><span class="linie" style="border-top: 5px solid #e31a1c"></span>manuell entfernt</div>
       <div><span class="linie" style="border-top: 3px solid #999"></span>Ergebnisnetz, nicht markiert</div>
+      <div><span class="linie" style="border-top: 3px dashed #7b3294"></span>Restriktion (nicht wählbar)</div>
+      <div class="hint" style="margin:6px 0 0">Die Linienstärke entspricht der Verbindungsfunktionsstufe (dick = VFS I).</div>
     </div>
     <div class="box">
       <strong>Zuletzt angeklicktes Segment</strong>

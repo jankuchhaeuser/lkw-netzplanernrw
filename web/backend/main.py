@@ -239,6 +239,8 @@ class NetzbildungRequest(BaseModel):
 
 _osm_network_gdf = None  # lazy-geladenes GeoDataFrame, siehe lifespan()
 _way_attribute_df = None  # Attributtabelle je Way (Vorrangnetz), siehe lifespan()
+_restriktionen_gdf = None  # nur Ways mit Restriktion, mit Geometrie (EPSG:4326) und Raumindex
+VORRANG_RESTRIKTIONEN_MAX_FEATURES = 5000
 
 
 def _load_way_attribute():
@@ -248,6 +250,16 @@ def _load_way_attribute():
     df["osm_id"] = df["osm_id"].astype("int64")
     df["len_m"] = df["len_m"].astype(float)
     return df.set_index("osm_id", drop=False)
+
+
+def _lade_restriktionen(df):
+    teil = df[df["restriktion"] != ""]
+    geoms = shapely.from_wkb(teil["geom_25832"].map(bytes.fromhex).to_numpy())
+    gdf = gpd.GeoDataFrame(
+        teil[["osm_id", "highway", "name", "ref", "restriktion"]], geometry=geoms, crs="EPSG:25832",
+    ).to_crs(4326)
+    gdf.sindex  # Raumindex beim Start aufbauen
+    return gdf
 
 
 def _load_osm_network():
@@ -300,12 +312,13 @@ def _spalten_modus_aus_gdf(gdf, spalte):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _osm_network_gdf, _extra_spalten_modus, _way_attribute_df
+    global _osm_network_gdf, _extra_spalten_modus, _way_attribute_df, _restriktionen_gdf
     if OSM_NETWORK_CSV.exists():
         _osm_network_gdf = _load_osm_network()
         _extra_spalten_modus = {s: _spalten_modus_aus_gdf(_osm_network_gdf, s) for s in NETZBEZOGEN_EXTRA_SPALTEN}
     if WAY_ATTRIBUTE_CSV.exists():
         _way_attribute_df = _load_way_attribute()
+        _restriktionen_gdf = _lade_restriktionen(_way_attribute_df)
     yield
 
 
@@ -1272,6 +1285,23 @@ def vorrangnetz_kandidaten(req: VorrangKandidatenRequest):
     return JSONResponse({"type": "FeatureCollection", "features": features, "uebersprungen": uebersprungen})
 
 
+@app.get("/api/vorrangnetz/restriktionen")
+def vorrangnetz_restriktionen(min_lon: float, min_lat: float, max_lon: float, max_lat: float):
+    """Ways mit Restriktion fuer den Bemessungs-Lkw (SEVAS-/OSM-Beschraenkungen)
+    im Kartenausschnitt, zur Anzeige im Vorrangnetz-Fenster."""
+    if _restriktionen_gdf is None:
+        raise HTTPException(503, "Way-Attribute nicht verfügbar (Datei {0} nicht gefunden).".format(WAY_ATTRIBUTE_CSV))
+    idx = list(_restriktionen_gdf.sindex.intersection((min_lon, min_lat, max_lon, max_lat)))
+    subset = _restriktionen_gdf.iloc[idx]
+    subset = subset[subset.geometry.intersects(box(min_lon, min_lat, max_lon, max_lat))]
+    truncated = len(subset) > VORRANG_RESTRIKTIONEN_MAX_FEATURES
+    if truncated:
+        subset = subset.iloc[:VORRANG_RESTRIKTIONEN_MAX_FEATURES]
+    geojson = json.loads(subset.to_json())
+    geojson["truncated"] = truncated
+    return JSONResponse(geojson)
+
+
 class VorrangWay(BaseModel):
     osm_id: int
     vorrang: bool
@@ -1314,7 +1344,7 @@ def vorrangnetz_export_gpkg(req: VorrangExportRequest):
         [{"parameter": "quelle", "wert": req.quelle or ""},
          {"parameter": "erzeugt", "wert": datetime.now().isoformat(timespec="seconds")}]
         + [{"parameter": "kriterium_" + k, "wert": "ja" if v else "nein"} for k, v in req.kriterien.items()]
-        + [{"parameter": "verknuepfung", "wert": "ODER"}]
+        + [{"parameter": "restriktionsfrei", "wert": "immer (Grundbedingung)"}, {"parameter": "verknuepfung", "wert": "UND"}]
     )
 
     dateiname = _sichere_dateiname(req.dateiname, "lkw_vorrangnetz.gpkg")

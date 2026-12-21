@@ -123,6 +123,7 @@ Alle POST-Endpunkte erwarten/liefern JSON, außer wo vermerkt.
 | `POST /api/relationen_anzahl` | Anzahl der Relationen für die Aufwandsanzeige (gleiches Schema wie die Vorschau, kein GraphHopper nötig) |
 | `POST /api/verflechtungsmatrix` | Luftlinien-Vorschau der Relationen vor der Umlegung (Direktimport, kein GraphHopper nötig) |
 | `POST /api/vorrangnetz/kandidaten` | Experimentell. Nimmt kompakte Ergebnisnetz-Features (`vfs`, `osm_way_ids`) und liefert je Way Geometrie und Kriterienwerte (`restriktionsfrei`, `unsensibel`, `anbaufrei`, `hvs`, `vfs`) aus `way_attribute.csv` |
+| `GET /api/vorrangnetz/restriktionen` | Experimentell. Ways mit Restriktion für den Bemessungs-Lkw im Kartenausschnitt (`min_lon`, `min_lat`, `max_lon`, `max_lat`), gedeckelt auf `VORRANG_RESTRIKTIONEN_MAX_FEATURES=5000`; Anzeige im Vorrangnetz-Fenster ab Zoom 11 |
 | `POST /api/vorrangnetz/export_gpkg` | Experimentell. Schreibt alle Kandidaten als GeoPackage (Layer `vorrangnetz` mit Feld `vorrang`/`manuell`, Layer `parameter` mit Quelle, Kriterien, Verknüpfung) |
 | `POST /api/segmentierung` | Zerlegt die übergebenen Ergebnisnetz-Features in einzelne OSM-Kanten mit VFS-/Verkehrsart-/Umfeldnutzungs-Attributen |
 | `POST /api/auswertung/verbindungsbezogen` | SAQ-Verteilung je Netzzustand (braucht kein `osm_network.csv`) |
@@ -144,10 +145,17 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   Der grüne Knopf „★ Vorrangnetz ableiten“ unter jedem Ergebnisnetz übergibt ein Ergebnisnetz per
   `localStorage` (Schlüssel `lkw_vorrang_uebergabe`, je Way nur die höchste
   VFS, keine Geometrien) und öffnet die Seite in einem eigenen Fenster. Die
-  Kriterien (Restriktionsfrei, Unsensibel, Anbaufrei, Hauptverkehrsstraße,
-  VFS I–III) werden im Frontend mit **ODER** verknüpft; manuelle Korrekturen je
-  Way (Klick) werden nur gespeichert, wenn sie vom Kriterienergebnis
-  abweichen. Segment = einzelner OSM-Way. Hauptverkehrsstraße = OSM-`highway`
+  Grundbedingung ist immer **restriktionsfrei**: Ways mit Restriktion gehören nie
+  zum Vorrangnetz und lassen sich auch von Hand nicht aufnehmen. Die
+  wählbaren Kriterien (Unsensibel, Anbaufrei, Hauptverkehrsstraße, VFS I–III)
+  werden im Frontend mit **UND** verknüpft (mehr Haken = kleineres Netz; ohne
+  Haken sind alle restriktionsfreien Ways des Ergebnisnetzes markiert).
+  Manuelle Korrekturen je Way (Klick) werden nur gespeichert, wenn sie vom
+  Kriterienergebnis abweichen. Die Linienstärke folgt der VFS
+  (`VFS_BREITE` in `vorrangnetz.js`, identisch zu `VFS_LINE_WIDTH_PX` in
+  `app.js`). Die Restriktionen (violett gestrichelt) kommen aus einem beim
+  Start gebauten GeoDataFrame nur der Ways mit Restriktion.
+  Segment = einzelner OSM-Way. Hauptverkehrsstraße = OSM-`highway`
   motorway bis tertiary (inkl. `_link`). Restriktionsfrei und Anbaufrei
   stammen aus `way_attribute.csv`: Restriktionen für den Bemessungs-Lkw
   (hgv/motor_vehicle/vehicle/access = no/private → verbot, destination/
