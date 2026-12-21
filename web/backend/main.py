@@ -238,30 +238,53 @@ class NetzbildungRequest(BaseModel):
 
 
 _osm_network_gdf = None  # lazy-geladenes GeoDataFrame, siehe lifespan()
-_way_attribute_df = None  # Attributtabelle je Way (Vorrangnetz), siehe lifespan()
-_restriktionen_gdf = None  # nur Ways mit Restriktion, mit Geometrie (EPSG:4326) und Raumindex
+_way_gdf = None  # alle befahrbaren Ways (EPSG:4326) mit Kriterienwerten und Raumindex, siehe lifespan()
+_restriktionen_gdf = None  # Teilmenge: nur Ways mit Restriktion
 VORRANG_RESTRIKTIONEN_MAX_FEATURES = 5000
+VORRANG_OSM_NETZ_MAX_FEATURES = 8000
 
 
-def _load_way_attribute():
-    df = pd.read_csv(
-        WAY_ATTRIBUTE_CSV, dtype=str, keep_default_na=False,
-    )
-    df["osm_id"] = df["osm_id"].astype("int64")
-    df["len_m"] = df["len_m"].astype(float)
-    return df.set_index("osm_id", drop=False)
-
-
-def _lade_restriktionen(df):
-    teil = df[df["restriktion"] != ""]
-    geoms = shapely.from_wkb(teil["geom_25832"].map(bytes.fromhex).to_numpy())
+def _load_way_gdf():
+    df = pd.read_csv(WAY_ATTRIBUTE_CSV, dtype=str, keep_default_na=False)
+    geoms = shapely.from_wkb(df["geom_25832"].map(bytes.fromhex).to_numpy())
     gdf = gpd.GeoDataFrame(
-        teil[["osm_id", "highway", "name", "ref", "restriktion"]], geometry=geoms, crs="EPSG:25832",
+        {
+            "osm_id": df["osm_id"].astype("int64").to_numpy(),
+            "highway": df["highway"].to_numpy(),
+            "name": df["name"].to_numpy(),
+            "ref": df["ref"].to_numpy(),
+            "len_m": df["len_m"].astype(float).to_numpy(),
+            "restriktion": df["restriktion"].to_numpy(),
+            "restriktionsfrei": (df["restriktionsfrei"] == "ja").to_numpy(),
+            "unsensibel": (~df["angebaut_sensibel"].map(_ist_wahr)).to_numpy(),
+            "anbaufrei": (df["anbaufrei"] == "ja").to_numpy(),
+            "hvs": df["highway"].isin(HVS_HIGHWAYS).to_numpy(),
+        },
+        geometry=geoms, crs="EPSG:25832",
     ).to_crs(4326)
+    gdf = gdf.set_index("osm_id", drop=False)
     gdf.sindex  # Raumindex beim Start aufbauen
     return gdf
 
 
+def _way_feature(row, geometry, vfs=None):
+    return {
+        "type": "Feature",
+        "properties": {
+            "osm_id": int(row["osm_id"]),
+            "vfs": vfs,
+            "highway": row["highway"],
+            "name": row["name"],
+            "ref": row["ref"],
+            "len_m": float(row["len_m"]),
+            "restriktion": row["restriktion"],
+            "restriktionsfrei": bool(row["restriktionsfrei"]),
+            "unsensibel": bool(row["unsensibel"]),
+            "anbaufrei": bool(row["anbaufrei"]),
+            "hvs": bool(row["hvs"]),
+        },
+        "geometry": mapping(geometry),
+    }
 def _load_osm_network():
     columns = ["osm_id", "geom_25832", "len_m"] + OSM_NETWORK_ATTRIBUTE_COLUMNS
     # keep_default_na=False + dtype=str fuer die Attributspalten: leere Zellen
@@ -312,13 +335,13 @@ def _spalten_modus_aus_gdf(gdf, spalte):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _osm_network_gdf, _extra_spalten_modus, _way_attribute_df, _restriktionen_gdf
+    global _osm_network_gdf, _extra_spalten_modus, _way_gdf, _restriktionen_gdf
     if OSM_NETWORK_CSV.exists():
         _osm_network_gdf = _load_osm_network()
         _extra_spalten_modus = {s: _spalten_modus_aus_gdf(_osm_network_gdf, s) for s in NETZBEZOGEN_EXTRA_SPALTEN}
     if WAY_ATTRIBUTE_CSV.exists():
-        _way_attribute_df = _load_way_attribute()
-        _restriktionen_gdf = _lade_restriktionen(_way_attribute_df)
+        _way_gdf = _load_way_gdf()
+        _restriktionen_gdf = _way_gdf[_way_gdf["restriktion"] != ""]
     yield
 
 
@@ -1227,9 +1250,10 @@ def verflechtungsmatrix(req: VerflechtungsmatrixRequest):
 
 # --- Vorrangnetz (experimentell) --------------------------------------------
 # Leitet aus einem Ergebnisnetz ein Vorrangnetz ab. Das Backend liefert die
-# Kandidaten (alle Ways des Ergebnisnetzes) samt Attributen; die Kriterien
-# werden im Frontend ausgewertet (ODER-Verknuepfung, manuelle Korrektur je
-# Way). Der Export schreibt das Ergebnis als GeoPackage.
+# Kandidaten (alle Ways des Ergebnisnetzes) samt Attributen sowie auf Anfrage
+# beliebige OSM-Ways im Kartenausschnitt (Auswahl ausserhalb des Ergebnisnetzes);
+# die Kriterien werden im Frontend ausgewertet (UND-Verknuepfung, manuelle
+# Korrektur je Way). Der Export schreibt das Ergebnis als GeoPackage.
 
 class VorrangKandidatenRequest(BaseModel):
     features: list[dict]  # rohe GeoJSON-Features eines Ergebnisnetzes
@@ -1251,54 +1275,61 @@ def _vfs_je_way(features):
     return ergebnis
 
 
+def _way_gdf_pruefen():
+    if _way_gdf is None:
+        raise HTTPException(503, "Way-Attribute nicht verfügbar (Datei {0} nicht gefunden).".format(WAY_ATTRIBUTE_CSV))
+
+
 @app.post("/api/vorrangnetz/kandidaten")
 def vorrangnetz_kandidaten(req: VorrangKandidatenRequest):
-    if _way_attribute_df is None:
-        raise HTTPException(503, "Way-Attribute nicht verfügbar (Datei {0} nicht gefunden).".format(WAY_ATTRIBUTE_CSV))
+    _way_gdf_pruefen()
     vfs_je_way = _vfs_je_way(req.features)
     if not vfs_je_way:
         raise HTTPException(400, "Das Ergebnisnetz enthält keine OSM-Ways.")
-    vorhanden = [i for i in vfs_je_way if i in _way_attribute_df.index]
+    vorhanden = [i for i in vfs_je_way if i in _way_gdf.index]
     uebersprungen = len(vfs_je_way) - len(vorhanden)
-    teil = _way_attribute_df.loc[vorhanden]
-    geoms = shapely.from_wkb(teil["geom_25832"].map(bytes.fromhex).to_numpy())
-    geoms = gpd.GeoSeries(geoms, crs="EPSG:25832").to_crs(4326).values
-    features = []
-    for (way_id, row), geom in zip(teil.iterrows(), geoms):
-        features.append({
-            "type": "Feature",
-            "properties": {
-                "osm_id": int(way_id),
-                "vfs": vfs_je_way[way_id],
-                "highway": row["highway"],
-                "name": row["name"],
-                "ref": row["ref"],
-                "len_m": row["len_m"],
-                "restriktion": row["restriktion"],
-                "restriktionsfrei": row["restriktionsfrei"] == "ja",
-                "unsensibel": not _ist_wahr(row["angebaut_sensibel"]),
-                "anbaufrei": row["anbaufrei"] == "ja",
-                "hvs": row["highway"] in HVS_HIGHWAYS,
-            },
-            "geometry": mapping(geom),
-        })
+    teil = _way_gdf.loc[vorhanden]
+    features = [_way_feature(row, row.geometry, vfs_je_way[way_id]) for way_id, row in teil.iterrows()]
     return JSONResponse({"type": "FeatureCollection", "features": features, "uebersprungen": uebersprungen})
+
+
+def _ways_im_ausschnitt(gdf, min_lon, min_lat, max_lon, max_lat, limit):
+    idx = list(gdf.sindex.intersection((min_lon, min_lat, max_lon, max_lat)))
+    subset = gdf.iloc[idx]
+    subset = subset[subset.geometry.intersects(box(min_lon, min_lat, max_lon, max_lat))]
+    truncated = len(subset) > limit
+    if truncated:
+        subset = subset.iloc[:limit]
+    return subset, truncated
 
 
 @app.get("/api/vorrangnetz/restriktionen")
 def vorrangnetz_restriktionen(min_lon: float, min_lat: float, max_lon: float, max_lat: float):
     """Ways mit Restriktion fuer den Bemessungs-Lkw (SEVAS-/OSM-Beschraenkungen)
     im Kartenausschnitt, zur Anzeige im Vorrangnetz-Fenster."""
-    if _restriktionen_gdf is None:
-        raise HTTPException(503, "Way-Attribute nicht verfügbar (Datei {0} nicht gefunden).".format(WAY_ATTRIBUTE_CSV))
-    idx = list(_restriktionen_gdf.sindex.intersection((min_lon, min_lat, max_lon, max_lat)))
-    subset = _restriktionen_gdf.iloc[idx]
-    subset = subset[subset.geometry.intersects(box(min_lon, min_lat, max_lon, max_lat))]
-    truncated = len(subset) > VORRANG_RESTRIKTIONEN_MAX_FEATURES
-    if truncated:
-        subset = subset.iloc[:VORRANG_RESTRIKTIONEN_MAX_FEATURES]
-    geojson = json.loads(subset.to_json())
-    geojson["truncated"] = truncated
+    _way_gdf_pruefen()
+    subset, truncated = _ways_im_ausschnitt(
+        _restriktionen_gdf, min_lon, min_lat, max_lon, max_lat, VORRANG_RESTRIKTIONEN_MAX_FEATURES)
+    geojson = {
+        "type": "FeatureCollection",
+        "features": [_way_feature(row, row.geometry) for _, row in subset.iterrows()],
+        "truncated": truncated,
+    }
+    return JSONResponse(geojson)
+
+
+@app.get("/api/vorrangnetz/osm_netz")
+def vorrangnetz_osm_netz(min_lon: float, min_lat: float, max_lon: float, max_lat: float):
+    """Alle restriktionsfreien OSM-Ways im Kartenausschnitt -- zur Auswahl
+    ausserhalb des Ergebnisnetzes."""
+    _way_gdf_pruefen()
+    subset, truncated = _ways_im_ausschnitt(
+        _way_gdf[_way_gdf["restriktionsfrei"]], min_lon, min_lat, max_lon, max_lat, VORRANG_OSM_NETZ_MAX_FEATURES)
+    geojson = {
+        "type": "FeatureCollection",
+        "features": [_way_feature(row, row.geometry) for _, row in subset.iterrows()],
+        "truncated": truncated,
+    }
     return JSONResponse(geojson)
 
 
@@ -1306,6 +1337,7 @@ class VorrangWay(BaseModel):
     osm_id: int
     vorrang: bool
     manuell: Optional[Literal["hinzugefuegt", "entfernt"]] = None
+    im_ergebnisnetz: bool = True
 
 
 class VorrangExportRequest(BaseModel):
@@ -1317,28 +1349,27 @@ class VorrangExportRequest(BaseModel):
 
 @app.post("/api/vorrangnetz/export_gpkg")
 def vorrangnetz_export_gpkg(req: VorrangExportRequest):
-    if _way_attribute_df is None:
-        raise HTTPException(503, "Way-Attribute nicht verfügbar (Datei {0} nicht gefunden).".format(WAY_ATTRIBUTE_CSV))
+    _way_gdf_pruefen()
     state = {w.osm_id: w for w in req.ways}
-    teil = _way_attribute_df.loc[[i for i in state if i in _way_attribute_df.index]]
-    geoms = shapely.from_wkb(teil["geom_25832"].map(bytes.fromhex).to_numpy())
+    teil = _way_gdf.loc[[i for i in state if i in _way_gdf.index]]
     gdf = gpd.GeoDataFrame(
         {
             "osm_id": teil["osm_id"].to_numpy(),
             "vorrang": [1 if state[i].vorrang else 0 for i in teil.index],
             "manuell": [state[i].manuell or "" for i in teil.index],
+            "im_ergebnisnetz": [1 if state[i].im_ergebnisnetz else 0 for i in teil.index],
             "highway": teil["highway"].to_numpy(),
             "name": teil["name"].to_numpy(),
             "ref": teil["ref"].to_numpy(),
             "len_m": teil["len_m"].to_numpy(),
-            "restriktionsfrei": (teil["restriktionsfrei"] == "ja").astype(int).to_numpy(),
+            "restriktionsfrei": teil["restriktionsfrei"].astype(int).to_numpy(),
             "restriktion": teil["restriktion"].to_numpy(),
-            "unsensibel": (~teil["angebaut_sensibel"].map(_ist_wahr)).astype(int).to_numpy(),
-            "anbaufrei": (teil["anbaufrei"] == "ja").astype(int).to_numpy(),
-            "hvs": teil["highway"].isin(HVS_HIGHWAYS).astype(int).to_numpy(),
+            "unsensibel": teil["unsensibel"].astype(int).to_numpy(),
+            "anbaufrei": teil["anbaufrei"].astype(int).to_numpy(),
+            "hvs": teil["hvs"].astype(int).to_numpy(),
         },
-        geometry=geoms, crs="EPSG:25832",
-    ).to_crs(4326)
+        geometry=teil.geometry.to_numpy(), crs="EPSG:4326",
+    )
 
     parameter = pd.DataFrame(
         [{"parameter": "quelle", "wert": req.quelle or ""},
@@ -1359,7 +1390,5 @@ def vorrangnetz_export_gpkg(req: VorrangExportRequest):
         filename=dateiname,
         background=BackgroundTask(shutil.rmtree, tmpdir, ignore_errors=True),
     )
-
-
 # Statisches Frontend zuletzt mounten, damit die /api/*-Routen oben Vorrang haben.
 app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")

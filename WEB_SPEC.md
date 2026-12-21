@@ -124,6 +124,7 @@ Alle POST-Endpunkte erwarten/liefern JSON, außer wo vermerkt.
 | `POST /api/verflechtungsmatrix` | Luftlinien-Vorschau der Relationen vor der Umlegung (Direktimport, kein GraphHopper nötig) |
 | `POST /api/vorrangnetz/kandidaten` | Experimentell. Nimmt kompakte Ergebnisnetz-Features (`vfs`, `osm_way_ids`) und liefert je Way Geometrie und Kriterienwerte (`restriktionsfrei`, `unsensibel`, `anbaufrei`, `hvs`, `vfs`) aus `way_attribute.csv` |
 | `GET /api/vorrangnetz/restriktionen` | Experimentell. Ways mit Restriktion für den Bemessungs-Lkw im Kartenausschnitt (`min_lon`, `min_lat`, `max_lon`, `max_lat`), gedeckelt auf `VORRANG_RESTRIKTIONEN_MAX_FEATURES=5000`; Anzeige im Vorrangnetz-Fenster ab Zoom 11 |
+| `GET /api/vorrangnetz/osm_netz` | Experimentell. Alle restriktionsfreien OSM-Ways im Kartenausschnitt (gleiche Parameter wie `restriktionen`), gedeckelt auf `VORRANG_OSM_NETZ_MAX_FEATURES=8000`; ab Zoom 13 im Vorrangnetz-Fenster, damit sich auch Ways außerhalb des Ergebnisnetzes aufnehmen lassen |
 | `POST /api/vorrangnetz/export_gpkg` | Experimentell. Schreibt alle Kandidaten als GeoPackage (Layer `vorrangnetz` mit Feld `vorrang`/`manuell`, Layer `parameter` mit Quelle, Kriterien, Verknüpfung) |
 | `POST /api/segmentierung` | Zerlegt die übergebenen Ergebnisnetz-Features in einzelne OSM-Kanten mit VFS-/Verkehrsart-/Umfeldnutzungs-Attributen |
 | `POST /api/auswertung/verbindungsbezogen` | SAQ-Verteilung je Netzzustand (braucht kein `osm_network.csv`) |
@@ -153,9 +154,13 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   Manuelle Korrekturen je Way (Klick) werden nur gespeichert, wenn sie vom
   Kriterienergebnis abweichen. Die Linienstärke folgt der VFS
   (`VFS_BREITE` in `vorrangnetz.js`, identisch zu `VFS_LINE_WIDTH_PX` in
-  `app.js`). Die Restriktionen (violett gestrichelt) kommen aus einem beim
+  `app.js`). Die Restriktionen (rot, wie `SEVAS_FARBE` in `app.js`; „manuell entfernt“ ist daher orange) kommen aus einem beim
   Start gebauten GeoDataFrame nur der Ways mit Restriktion.
-  Segment = einzelner OSM-Way. Hauptverkehrsstraße = OSM-`highway`
+  Segment = einzelner OSM-Way. Auch Ways außerhalb des Ergebnisnetzes lassen
+  sich aufnehmen (Quelle `osm_netz`, Frontend-Map `extras`); der Export
+  kennzeichnet sie mit `im_ergebnisnetz = 0` und `manuell = hinzugefuegt`.
+  Alle Ways liegen als GeoDataFrame (`_way_gdf`, EPSG:4326, Raumindex) im
+  Speicher; Startzeit des Backends mit `way_attribute.csv` rund 10 s. Hauptverkehrsstraße = OSM-`highway`
   motorway bis tertiary (inkl. `_link`). Restriktionsfrei und Anbaufrei
   stammen aus `way_attribute.csv`: Restriktionen für den Bemessungs-Lkw
   (hgv/motor_vehicle/vehicle/access = no/private → verbot, destination/

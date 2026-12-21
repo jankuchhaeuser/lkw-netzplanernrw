@@ -213,18 +213,21 @@ sind unabhängig voneinander umschaltbar.
 Unter jedem Ergebnisnetz in der Liste steht der grüne Knopf „★ Vorrangnetz ableiten“. Ein Klick darauf öffnet
 ein eigenes Fenster, in dem aus diesem Netz ein Vorrangnetz abgeleitet wird:
 
-1. Das Vorrangnetz ist immer *restriktionsfrei*: Strecken mit Fahrverbot,
-   „Anlieger frei“, Richtungssperre oder Grenzwerten unter den Maßen des
-   Bemessungs-Lkw gehören nie dazu. Diese Restriktionen (SEVAS/OSM) werden
-   violett gestrichelt eingeblendet, ab Zoomstufe 11 (abschaltbar).
+1. Das Vorrangnetz ist immer *restriktionsfrei*: Strecken mit
+   Lkw-Durchfahrtsbeschränkungen sowie allgemeinen Durchfahrtsbeschränkungen
+   gehören nie dazu. Diese Restriktionen (SEVAS/OSM) werden
+   rot eingeblendet, ab Zoomstufe 11 (abschaltbar).
 2. Kriterien ankreuzen: *Unsensibel*, *Anbaufrei*, *Hauptverkehrsstraße*,
    *Verbindungsfunktionsstufe I bis III*. Alle angekreuzten Kriterien müssen
    zutreffen: je mehr Haken, desto kleiner der Vorschlag.
    Die Linienstärke entspricht der Verbindungsfunktionsstufe.
 3. Segmente (einzelne OSM-Ways) auf der Karte anklicken, um sie von Hand
-   aufzunehmen (blau) oder zu entfernen (rot). „Manuelle Änderungen
+   aufzunehmen (blau) oder zu entfernen (orange). „Manuelle Änderungen
    zurücksetzen“ stellt das Kriterienergebnis wieder her. Segmente mit
-   Restriktion lassen sich nicht aufnehmen.
+   Restriktion lassen sich nicht aufnehmen. Auch Segmente außerhalb des
+   Ergebnisnetzes lassen sich aufnehmen: Ab Zoomstufe 13 erscheint das
+   übrige OSM-Netz (blaugrau) und ist anklickbar; ein weiterer Klick nimmt
+   das Segment wieder heraus.
 4. Unter „Export“ als GeoPackage speichern. Das Feld `vorrang` trennt das
    Vorrangnetz vom Rest des Ergebnisnetzes, `manuell` zeigt Handänderungen.
 

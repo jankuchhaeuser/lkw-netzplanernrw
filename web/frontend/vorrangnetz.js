@@ -4,20 +4,22 @@
 //
 // Logik: Grundbedingung ist immer "restriktionsfrei". Zusaetzlich angehakte
 // Kriterien muessen ALLE zutreffen (UND) -- mehr Haken, kleineres Netz. Von
-// Hand lassen sich restriktionsfreie Segmente aufnehmen und entfernen.
+// Hand lassen sich restriktionsfreie Segmente aufnehmen und entfernen --
+// auch OSM-Ways ausserhalb des Ergebnisnetzes (ab Zoom 13 eingeblendet).
 
 const UEBERGABE_KEY = "lkw_vorrang_uebergabe";
 const FARBEN = {
   vorrang: "#1b9e77",
   manuell_plus: "#1f78b4",
-  manuell_minus: "#e31a1c",
+  manuell_minus: "#f28e2b", // orange, damit es nicht mit dem Rot der Restriktionen verwechselt wird
   kein: "#999999",
-  restriktion: "#7b3294",
+  restriktion: "#ff0000", // wie SEVAS_FARBE im Hauptprogramm (app.js)
 };
 // dieselben Linienstaerken je VFS wie in der Hauptseite (VFS_LINE_WIDTH_PX in app.js)
 const VFS_BREITE = { I: 4.8, II: 3.0, III: 1.8, IV: 0.8 };
-const BREITE_AUSDRUCK = ["match", ["get", "vfs"], "I", VFS_BREITE.I, "II", VFS_BREITE.II, "III", VFS_BREITE.III, "IV", VFS_BREITE.IV, 1.5];
+const BREITE_AUSDRUCK = ["match", ["get", "vfs"], "I", VFS_BREITE.I, "II", VFS_BREITE.II, "III", VFS_BREITE.III, "IV", VFS_BREITE.IV, 2.5];
 const RESTRIKTION_MIN_ZOOM = 11;
+const OSM_NETZ_MIN_ZOOM = 13;
 const RESTRIKTION_TEXT = {
   verbot: "Fahrverbot",
   anlieger: "Anlieger frei",
@@ -37,6 +39,13 @@ map.addControl(new maplibregl.NavigationControl(), "top-left");
 let quelleLabel = "";
 let kandidaten = []; // GeoJSON-Features des Ergebnisnetzes
 const manuell = new Map(); // osm_id -> true (hinzugefuegt) | false (entfernt)
+// OSM-Ways ausserhalb des Ergebnisnetzes, von Hand aufgenommen: osm_id -> Feature
+const extras = new Map();
+let kandidatenIds = new Set();
+
+function findeWeg(id) {
+  return kandidaten.find((k) => k.properties.osm_id === id) || extras.get(id) || null;
+}
 
 function restriktionText(code) {
   return (code || "").split(",").filter(Boolean).map((c) => RESTRIKTION_TEXT[c] || c).join(", ");
@@ -91,15 +100,26 @@ function aktualisiere() {
     if (s.manuell === "hinzugefuegt") plus += 1;
     if (s.manuell === "entfernt") minus += 1;
   });
-  map.getSource("kandidaten").setData({ type: "FeatureCollection", features: kandidaten });
+  extras.forEach((f) => {
+    f.properties.status = "manuell_plus";
+    f.properties.vorrang = true;
+    f.properties.manuell = "hinzugefuegt";
+    anzahl += 1;
+    km += f.properties.len_m / 1000;
+    gesamtKm += f.properties.len_m / 1000;
+  });
+  map.getSource("kandidaten").setData({ type: "FeatureCollection", features: [...kandidaten, ...extras.values()] });
   const zahl = (x, d = 0) => x.toLocaleString("de-DE", { maximumFractionDigits: d });
   document.getElementById("statistik").innerHTML =
-    `<strong>${zahl(anzahl)}</strong> von ${zahl(kandidaten.length)} Segmenten markiert` +
+    `<strong>${zahl(anzahl)}</strong> von ${zahl(kandidaten.length + extras.size)} Segmenten markiert` +
     ` (${zahl(km, 1)} von ${zahl(gesamtKm, 1)} km)` +
-    `<br>manuell hinzugefügt: ${plus}, manuell entfernt: ${minus}` +
+    `<br>manuell hinzugefügt: ${plus + extras.size}` +
+    (extras.size ? ` (davon ${extras.size} außerhalb des Ergebnisnetzes)` : "") +
+    `, manuell entfernt: ${minus}` +
     (mitRestriktion ? `<br>Segmente mit Restriktion (nicht wählbar): ${mitRestriktion}` : "");
-  document.getElementById("reset-btn").disabled = manuell.size === 0;
+  document.getElementById("reset-btn").disabled = manuell.size === 0 && extras.size === 0;
   document.getElementById("export-btn").disabled = kandidaten.length === 0;
+  planeOsmNetz();
 }
 
 function zeigeInfo(props) {
@@ -107,7 +127,7 @@ function zeigeInfo(props) {
     ["OSM-Way", `<a href="https://www.openstreetmap.org/way/${props.osm_id}" target="_blank" rel="noopener">${props.osm_id}</a>`],
     ["Name / Ref", [props.name, props.ref].filter(Boolean).join(" / ") || "–"],
     ["Straßenklasse (OSM)", props.highway],
-    ["VFS", props.vfs],
+    ["VFS", props.vfs || "– (außerhalb des Ergebnisnetzes)"],
     ["Länge", `${Math.round(props.len_m)} m`],
     ["Restriktionsfrei", props.restriktionsfrei ? "ja" : `nein (${restriktionText(props.restriktion)})`],
     ["Unsensibel", props.unsensibel ? "ja" : "nein"],
@@ -148,6 +168,7 @@ async function ladeKandidaten() {
   }
   const body = await response.json();
   kandidaten = body.features;
+  kandidatenIds = new Set(kandidaten.map((k) => k.properties.osm_id));
   if (body.uebersprungen) {
     fehler(`${body.uebersprungen} Ways des Ergebnisnetzes fehlen in der Attributtabelle und sind nicht enthalten.`);
   }
@@ -196,6 +217,51 @@ function ladeRestriktionen() {
     .catch((err) => (hinweis.textContent = String(err.message || err)));
 }
 
+// --- OSM-Netz ausserhalb des Ergebnisnetzes ---------------------------------
+let osmNetzTimer = null;
+let osmNetzAnfrage = 0;
+
+function ladeOsmNetz() {
+  const cb = document.getElementById("osmnetz-cb");
+  const hinweis = document.getElementById("osmnetz-hinweis");
+  const quelle = map.getSource("osmnetz");
+  if (!quelle) return;
+  const leer = { type: "FeatureCollection", features: [] };
+  if (!cb.checked) {
+    quelle.setData(leer);
+    hinweis.textContent = "";
+    return;
+  }
+  if (map.getZoom() < OSM_NETZ_MIN_ZOOM) {
+    quelle.setData(leer);
+    hinweis.textContent = `Bitte auf Zoomstufe ${OSM_NETZ_MIN_ZOOM} oder höher vergrößern.`;
+    return;
+  }
+  const b = map.getBounds();
+  const params = new URLSearchParams({
+    min_lon: b.getWest(), min_lat: b.getSouth(), max_lon: b.getEast(), max_lat: b.getNorth(),
+  });
+  const nr = ++osmNetzAnfrage;
+  fetch(`/api/vorrangnetz/osm_netz?${params}`)
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`Fehler ${r.status}`))))
+    .then((geojson) => {
+      if (nr !== osmNetzAnfrage) return; // veraltete Antwort
+      // Ways des Ergebnisnetzes und bereits aufgenommene Ways liegen in der Kandidatenebene
+      geojson.features = geojson.features.filter(
+        (f) => !kandidatenIds.has(f.properties.osm_id) && !extras.has(f.properties.osm_id));
+      quelle.setData(geojson);
+      hinweis.textContent = geojson.truncated
+        ? "Nur ein Teil des Netzes ist dargestellt, bitte weiter hineinzoomen."
+        : `${geojson.features.length} weitere Segmente im Ausschnitt, anklickbar.`;
+    })
+    .catch((err) => (hinweis.textContent = String(err.message || err)));
+}
+
+function planeOsmNetz() {
+  clearTimeout(osmNetzTimer);
+  osmNetzTimer = setTimeout(ladeOsmNetz, 300);
+}
+
 function planeRestriktionen() {
   clearTimeout(restriktionenTimer);
   restriktionenTimer = setTimeout(ladeRestriktionen, 300);
@@ -208,7 +274,16 @@ map.on("load", () => {
     type: "line",
     source: "restriktionen",
     layout: { "line-cap": "butt" },
-    paint: { "line-color": FARBEN.restriktion, "line-width": 3, "line-dasharray": [2, 1.5], "line-opacity": 0.9 },
+    paint: { "line-color": FARBEN.restriktion, "line-width": 3, "line-opacity": 0.9 },
+  });
+
+  map.addSource("osmnetz", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  map.addLayer({
+    id: "osmnetz-linien",
+    type: "line",
+    source: "osmnetz",
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#5d7ea8", "line-width": 2, "line-opacity": 0.55 },
   });
 
   map.addSource("kandidaten", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
@@ -238,9 +313,48 @@ map.on("load", () => {
     paint: { "line-width": 14, "line-opacity": 0.01, "line-color": "#000" },
   });
 
+  map.addLayer({
+    id: "osmnetz-treffer",
+    type: "line",
+    source: "osmnetz",
+    paint: { "line-width": 12, "line-opacity": 0.01, "line-color": "#000" },
+  }, "kandidaten-linien");
+
+  // OSM-Way ausserhalb des Ergebnisnetzes: Klick nimmt ihn von Hand auf
+  map.on("click", "osmnetz-treffer", (e) => {
+    const f = e.features[0];
+    const id = f.properties.osm_id;
+    if (kandidatenIds.has(id) || extras.has(id)) return;
+    const kopie = JSON.parse(JSON.stringify({
+      type: "Feature", properties: f.properties, geometry: f.geometry,
+    }));
+    kopie.properties.vfs = null;
+    extras.set(id, kopie);
+    fehler("");
+    aktualisiere();
+    ladeOsmNetz();
+    zeigeInfo({ ...kopie.properties, vorrang: true });
+  });
+  map.on("mouseenter", "osmnetz-treffer", () => (map.getCanvas().style.cursor = "pointer"));
+  map.on("mouseleave", "osmnetz-treffer", () => (map.getCanvas().style.cursor = ""));
+  map.on("click", "restriktionen-linien", (e) => {
+    const p = e.features[0].properties;
+    if (!kandidatenIds.has(p.osm_id)) {
+      fehler("Segment mit Restriktion: gehört nicht zum Vorrangnetz und lässt sich nicht aufnehmen.");
+    }
+  });
+
   map.on("click", "kandidaten-treffer", (e) => {
     const id = e.features[0].properties.osm_id;
-    const element = kandidaten.find((k) => k.properties.osm_id === id);
+    if (extras.has(id)) {
+      // von Hand aufgenommener Way ausserhalb des Ergebnisnetzes: Klick nimmt ihn wieder heraus
+      extras.delete(id);
+      fehler("");
+      aktualisiere();
+      ladeOsmNetz();
+      return;
+    }
+    const element = findeWeg(id);
     if (!element) return;
     const aktiv = kriterienAktiv();
     if (!element.properties.restriktionsfrei) {
@@ -273,24 +387,30 @@ map.on("load", () => {
   map.on("mouseleave", "restriktionen-linien", () => restriktionPopup.remove());
 
   map.on("moveend", planeRestriktionen);
+  map.on("moveend", planeOsmNetz);
   ladeKandidaten()
     .then(ladeRestriktionen)
+    .then(ladeOsmNetz)
     .catch((err) => fehler(String(err)));
 });
 
 document.querySelectorAll("[data-kriterium]").forEach((cb) => cb.addEventListener("change", aktualisiere));
 document.getElementById("restriktionen-cb").addEventListener("change", ladeRestriktionen);
+document.getElementById("osmnetz-cb").addEventListener("change", ladeOsmNetz);
 document.getElementById("reset-btn").onclick = () => {
   manuell.clear();
+  extras.clear();
   aktualisiere();
+  ladeOsmNetz();
 };
 
 document.getElementById("export-btn").onclick = async () => {
   fehler("");
-  const ways = kandidaten.map((f) => ({
+  const ways = [...kandidaten, ...extras.values()].map((f) => ({
     osm_id: f.properties.osm_id,
     vorrang: Boolean(f.properties.vorrang),
     manuell: f.properties.manuell || null,
+    im_ergebnisnetz: kandidatenIds.has(f.properties.osm_id),
   }));
   const response = await fetch("/api/vorrangnetz/export_gpkg", {
     method: "POST",
