@@ -35,8 +35,8 @@ Stand zu (Punkte, Ergebnisnetze). Ein Neuladen der Seite verwirft diesen
 Stand — nutze dafür den GeoPackage-Export unter "Import & Export"
 (Abschnitt 12).
 
-Der Reiter **Anleitung** daneben erklärt Tool, Vorgehen und Begriffe direkt in
-der App.
+Der Reiter **Anleitung** daneben erklärt Tool, Vorgehen, Begriffe, verwendete
+Daten (mit Datenstand) und Berechnungsgrundlagen direkt in der App.
 
 ## 4. Adresse suchen
 
