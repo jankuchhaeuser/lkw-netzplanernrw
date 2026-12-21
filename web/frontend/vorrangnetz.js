@@ -10,9 +10,9 @@
 const UEBERGABE_KEY = "lkw_vorrang_uebergabe";
 const FARBEN = {
   vorrang: "#1b9e77",
-  manuell_plus: "#1f78b4",
+  manuell_plus: "#9c27b0", // violett, klar verschieden von Gruen, Grautoenen, Orange und Rot
   manuell_minus: "#f28e2b", // orange, damit es nicht mit dem Rot der Restriktionen verwechselt wird
-  kein: "#999999",
+  kein: "#4d4d4d", // dunkelgrau: Ergebnisnetz, nicht markiert
   restriktion: "#ff0000", // wie SEVAS_FARBE im Hauptprogramm (app.js)
 };
 // dieselben Linienstaerken je VFS wie in der Hauptseite (VFS_LINE_WIDTH_PX in app.js)
@@ -295,9 +295,9 @@ map.on("load", () => {
     source: "osmnetz",
     layout: { "line-cap": "round", "line-join": "round" },
     paint: {
-      "line-color": "#7a7a7a",
+      "line-color": "#b8b8b8", // hellgrau: weiteres OSM-Netz
       "line-width": ["interpolate", ["linear"], ["zoom"], 11, 2.5, 14, 4.5],
-      "line-opacity": 0.75,
+      "line-opacity": 0.9,
     },
   });
 

@@ -224,11 +224,11 @@ ein eigenes Fenster, in dem aus diesem Netz ein Vorrangnetz abgeleitet wird:
    Haken, desto kleiner der Vorschlag.
    Die Linienstärke entspricht der Verbindungsfunktionsstufe.
 3. Segmente (einzelne OSM-Ways) auf der Karte anklicken, um sie von Hand
-   aufzunehmen (blau) oder zu entfernen (orange). „Manuelle Änderungen
+   aufzunehmen (violett) oder zu entfernen (orange). „Manuelle Änderungen
    zurücksetzen“ stellt das Kriterienergebnis wieder her. Segmente mit
    Restriktion lassen sich nicht aufnehmen. Auch Segmente außerhalb des
    Ergebnisnetzes lassen sich aufnehmen: Ab Zoomstufe 11 erscheint das
-   übrige OSM-Netz (grau, ab Zoomstufe 13 alle Straßen, darunter nur
+   übrige OSM-Netz (hellgrau, ab Zoomstufe 13 alle Straßen, darunter nur
    Hauptverkehrsstraßen) und ist anklickbar; ein weiterer Klick nimmt
    das Segment wieder heraus.
 4. Unter „Export“ als GeoPackage speichern. Das Feld `vorrang` trennt das
