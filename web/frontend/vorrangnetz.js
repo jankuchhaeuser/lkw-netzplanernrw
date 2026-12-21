@@ -59,6 +59,13 @@ function kriterienAktiv() {
   return aktiv;
 }
 
+// Verbindungsfunktionsstufe: mehrere angehakte Stufen gelten als ODER
+// (ein Way hat genau eine VFS); ohne Haken wird die VFS nicht geprueft.
+function vfsPasst(props, aktiv) {
+  const gewaehlt = ["I", "II", "III"].filter((v) => aktiv["vfs_" + v.toLowerCase()]);
+  return gewaehlt.length === 0 || gewaehlt.includes(props.vfs);
+}
+
 // Grundbedingung restriktionsfrei + alle angehakten Kriterien (UND).
 function erfuelltKriterien(props, aktiv) {
   if (!props.restriktionsfrei) return false;
@@ -66,7 +73,7 @@ function erfuelltKriterien(props, aktiv) {
     (!aktiv.unsensibel || props.unsensibel) &&
     (!aktiv.anbaufrei || props.anbaufrei) &&
     (!aktiv.hvs || props.hvs) &&
-    (!aktiv.vfs_i_iii || ["I", "II", "III"].includes(props.vfs))
+    vfsPasst(props, aktiv)
   );
 }
 

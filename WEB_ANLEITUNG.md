@@ -217,9 +217,11 @@ ein eigenes Fenster, in dem aus diesem Netz ein Vorrangnetz abgeleitet wird:
    Lkw-Durchfahrtsbeschränkungen sowie allgemeinen Durchfahrtsbeschränkungen
    gehören nie dazu. Diese Restriktionen (SEVAS/OSM) werden
    rot eingeblendet, ab Zoomstufe 11 (abschaltbar).
-2. Kriterien ankreuzen: *Unsensibel*, *Anbaufrei*, *Hauptverkehrsstraße*,
-   *Verbindungsfunktionsstufe I bis III*. Alle angekreuzten Kriterien müssen
-   zutreffen: je mehr Haken, desto kleiner der Vorschlag.
+2. Kriterien ankreuzen: *Unsensibel*, *Anbaufrei*, *Hauptverkehrsstraße* und
+   *Verbindungsfunktionsstufe* (I, II, III: Strecken mit hoher angestrebter
+   Bedeutung für den Lkw-Verkehr). Alle angekreuzten Kriterien müssen
+   zutreffen, mehrere Stufen gelten zusammen (I, II oder III): je mehr
+   Haken, desto kleiner der Vorschlag.
    Die Linienstärke entspricht der Verbindungsfunktionsstufe.
 3. Segmente (einzelne OSM-Ways) auf der Karte anklicken, um sie von Hand
    aufzunehmen (blau) oder zu entfernen (orange). „Manuelle Änderungen

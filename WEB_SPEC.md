@@ -148,7 +148,7 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   VFS, keine Geometrien) und öffnet die Seite in einem eigenen Fenster. Die
   Grundbedingung ist immer **restriktionsfrei**: Ways mit Restriktion gehören nie
   zum Vorrangnetz und lassen sich auch von Hand nicht aufnehmen. Die
-  wählbaren Kriterien (Unsensibel, Anbaufrei, Hauptverkehrsstraße, VFS I–III)
+  wählbaren Kriterien (Unsensibel, Anbaufrei, Hauptverkehrsstraße, je ein Haken für VFS I, II, III; mehrere VFS-Haken gelten untereinander als ODER, da ein Way genau eine VFS hat)
   werden im Frontend mit **UND** verknüpft (mehr Haken = kleineres Netz; ohne
   Haken sind alle restriktionsfreien Ways des Ergebnisnetzes markiert).
   Manuelle Korrekturen je Way (Klick) werden nur gespeichert, wenn sie vom
