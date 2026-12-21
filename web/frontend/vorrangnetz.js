@@ -5,7 +5,7 @@
 // Logik: Grundbedingung ist immer "restriktionsfrei". Zusaetzlich angehakte
 // Kriterien muessen ALLE zutreffen (UND) -- mehr Haken, kleineres Netz. Von
 // Hand lassen sich restriktionsfreie Segmente aufnehmen und entfernen --
-// auch OSM-Ways ausserhalb des Ergebnisnetzes (ab Zoom 13 eingeblendet).
+// auch OSM-Ways ausserhalb des Ergebnisnetzes (ab Zoom 11, unterhalb von Zoom 13 nur Hauptverkehrsstrassen).
 
 const UEBERGABE_KEY = "lkw_vorrang_uebergabe";
 const FARBEN = {
@@ -19,7 +19,8 @@ const FARBEN = {
 const VFS_BREITE = { I: 4.8, II: 3.0, III: 1.8, IV: 0.8 };
 const BREITE_AUSDRUCK = ["match", ["get", "vfs"], "I", VFS_BREITE.I, "II", VFS_BREITE.II, "III", VFS_BREITE.III, "IV", VFS_BREITE.IV, 2.5];
 const RESTRIKTION_MIN_ZOOM = 11;
-const OSM_NETZ_MIN_ZOOM = 13;
+const OSM_NETZ_MIN_ZOOM = 11;
+const OSM_NETZ_ALLE_ZOOM = 13; // darunter nur Hauptverkehrsstrassen
 const RESTRIKTION_TEXT = {
   verbot: "Fahrverbot",
   anlieger: "Anlieger frei",
@@ -245,8 +246,10 @@ function ladeOsmNetz() {
     return;
   }
   const b = map.getBounds();
+  const nurHvs = map.getZoom() < OSM_NETZ_ALLE_ZOOM;
   const params = new URLSearchParams({
     min_lon: b.getWest(), min_lat: b.getSouth(), max_lon: b.getEast(), max_lat: b.getNorth(),
+    nur_hvs: nurHvs,
   });
   const nr = ++osmNetzAnfrage;
   fetch(`/api/vorrangnetz/osm_netz?${params}`)
@@ -259,7 +262,8 @@ function ladeOsmNetz() {
       quelle.setData(geojson);
       hinweis.textContent = geojson.truncated
         ? "Nur ein Teil des Netzes ist dargestellt, bitte weiter hineinzoomen."
-        : `${geojson.features.length} weitere Segmente im Ausschnitt, anklickbar.`;
+        : `${geojson.features.length} weitere Segmente im Ausschnitt, anklickbar` +
+          (nurHvs ? ` (nur Hauptverkehrsstraßen, ab Zoomstufe ${OSM_NETZ_ALLE_ZOOM} alle Straßen).` : ".");
     })
     .catch((err) => (hinweis.textContent = String(err.message || err)));
 }
@@ -290,7 +294,11 @@ map.on("load", () => {
     type: "line",
     source: "osmnetz",
     layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": "#5d7ea8", "line-width": 2, "line-opacity": 0.55 },
+    paint: {
+      "line-color": "#7a7a7a",
+      "line-width": ["interpolate", ["linear"], ["zoom"], 11, 2.5, 14, 4.5],
+      "line-opacity": 0.75,
+    },
   });
 
   map.addSource("kandidaten", { type: "geojson", data: { type: "FeatureCollection", features: [] } });

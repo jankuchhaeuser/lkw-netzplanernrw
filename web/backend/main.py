@@ -242,6 +242,7 @@ _way_gdf = None  # alle befahrbaren Ways (EPSG:4326) mit Kriterienwerten und Rau
 _restriktionen_gdf = None  # Teilmenge: nur Ways mit Restriktion
 VORRANG_RESTRIKTIONEN_MAX_FEATURES = 5000
 VORRANG_OSM_NETZ_MAX_FEATURES = 8000
+VORRANG_OSM_NETZ_HVS_MAX_FEATURES = 15000
 
 
 def _load_way_gdf():
@@ -1319,12 +1320,15 @@ def vorrangnetz_restriktionen(min_lon: float, min_lat: float, max_lon: float, ma
 
 
 @app.get("/api/vorrangnetz/osm_netz")
-def vorrangnetz_osm_netz(min_lon: float, min_lat: float, max_lon: float, max_lat: float):
+def vorrangnetz_osm_netz(min_lon: float, min_lat: float, max_lon: float, max_lat: float, nur_hvs: bool = False):
     """Alle restriktionsfreien OSM-Ways im Kartenausschnitt -- zur Auswahl
-    ausserhalb des Ergebnisnetzes."""
+    ausserhalb des Ergebnisnetzes. Mit nur_hvs=true nur Hauptverkehrsstrassen
+    (fuer kleine Zoomstufen, damit die Antwort handhabbar bleibt)."""
     _way_gdf_pruefen()
     subset, truncated = _ways_im_ausschnitt(
-        _way_gdf[_way_gdf["restriktionsfrei"]], min_lon, min_lat, max_lon, max_lat, VORRANG_OSM_NETZ_MAX_FEATURES)
+        _way_gdf[_way_gdf["restriktionsfrei"] & (_way_gdf["hvs"] if nur_hvs else True)],
+        min_lon, min_lat, max_lon, max_lat,
+        VORRANG_OSM_NETZ_HVS_MAX_FEATURES if nur_hvs else VORRANG_OSM_NETZ_MAX_FEATURES)
     geojson = {
         "type": "FeatureCollection",
         "features": [_way_feature(row, row.geometry) for _, row in subset.iterrows()],

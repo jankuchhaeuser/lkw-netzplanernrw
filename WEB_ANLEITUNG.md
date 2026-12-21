@@ -227,8 +227,9 @@ ein eigenes Fenster, in dem aus diesem Netz ein Vorrangnetz abgeleitet wird:
    aufzunehmen (blau) oder zu entfernen (orange). „Manuelle Änderungen
    zurücksetzen“ stellt das Kriterienergebnis wieder her. Segmente mit
    Restriktion lassen sich nicht aufnehmen. Auch Segmente außerhalb des
-   Ergebnisnetzes lassen sich aufnehmen: Ab Zoomstufe 13 erscheint das
-   übrige OSM-Netz (blaugrau) und ist anklickbar; ein weiterer Klick nimmt
+   Ergebnisnetzes lassen sich aufnehmen: Ab Zoomstufe 11 erscheint das
+   übrige OSM-Netz (grau, ab Zoomstufe 13 alle Straßen, darunter nur
+   Hauptverkehrsstraßen) und ist anklickbar; ein weiterer Klick nimmt
    das Segment wieder heraus.
 4. Unter „Export“ als GeoPackage speichern. Das Feld `vorrang` trennt das
    Vorrangnetz vom Rest des Ergebnisnetzes, `manuell` zeigt Handänderungen.
