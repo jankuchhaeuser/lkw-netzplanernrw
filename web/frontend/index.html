@@ -253,39 +253,37 @@
       <h3>Anleitung</h3>
       <details open>
         <summary>Wozu dient das Tool?</summary>
-        <p>Das Tool hilft Kommunen, ein <b>Lkw-Netz</b> zu entwickeln, aus dem auch <b>Vorrangrouten</b> abgeleitet werden können. Es zeigt, wo Lkw zweckmäßig fahren und wie sich sensible Bereiche dabei schonen lassen.</p>
-      </details>
-      <details>
-        <summary>Was ist das Lkw-Netz?</summary>
-        <p>Im Lkw-Netz werden alle Quellen und Ziele mit einer festgelegten Angebotsqualität (SAQ) erreicht. Unter dieser Bedingung wird das Netz so weit wie möglich auf unsensiblen Strecken geführt.</p>
+        <p>Das Tool zeigt Varianten für ein <b>Lkw-Netz</b>. Die Ergebnisse können als Grundlage für informatorische Maßnahmen (<b>Vorrangrouten</b>) dienen.</p>
+        <p>Das Lkw-Netz soll alle Quellen und Ziele mit einer festgelegten verbindungsbezogenen Angebotsqualität (SAQ) erreichen. Unter dieser Bedingung wird das Netz so weit wie möglich auf unsensiblen Strecken geführt.</p>
         <p>Wo die angestrebte Angebotsqualität selbst auf der zeitkürzesten Route nicht erreichbar ist, wird die bestmögliche erreichbare Angebotsqualität angesetzt.</p>
       </details>
       <details>
         <summary>So ist das Vorgehen aufgebaut</summary>
         <ol>
-          <li>Festlegen, <b>wohin</b> Lkw müssen und <b>wo</b> sie ins Stadtgebiet gelangen.</li>
-          <li>Das Tool bildet daraus alle sinnvollen <b>Verbindungen</b>.</li>
+          <li>Festlegen der Quellen und Ziele des Lkw-Verkehrs sowie der Anknüpfungspunkte an das zwischengemeindliche Straßennetz.</li>
+          <li>Das Tool bildet daraus alle sinnvollen <b>Verbindungen (Binnen-, Quell-/Ziel- und Durchgangsverkehre)</b>.</li>
           <li>Für jede Verbindung wird eine <b>Route</b> berechnet.</li>
           <li>Die Routen werden zu einem <b>Netz</b> überlagert und bewertet.</li>
         </ol>
+        <p>Die Methodik der Netzbildung stammt aus der Dissertation von Jan Kuchhäuser: Kuchhäuser, Jan (2026): Modellgestütztes Netzplanungsverfahren für Lkw-Verkehre in Städten. Dissertation, Bergische Universität Wuppertal.</p>
       </details>
       <details>
         <summary>Begriffe</summary>
         <dl>
-          <dt>Innergemeindliche Zentralität</dt><dd>Ziel oder Quelle von Lkw-Verkehr in der Stadt, eingestuft nach Bedeutung (Tabelle unten).</dd>
-          <dt>Anbindungspunkt</dt><dd>Stelle, an der das Netz der Stadt an das überörtliche Straßennetz anschließt, meist an der Stadtgrenze.</dd>
-          <dt>Quell-/Zielverkehr</dt><dd>Fahrten zwischen Zentralität und Anbindungspunkt.</dd>
-          <dt>Binnenverkehr</dt><dd>Fahrten zwischen zwei Zentralitäten.</dd>
-          <dt>Durchgangsverkehr</dt><dd>Fahrten von einem Anbindungspunkt zum anderen, ohne Ziel in der Stadt.</dd>
-          <dt>Verflechtungsmatrix</dt><dd>Liste aller dieser Verbindungen. Eine einzelne Verbindung heißt Relation.</dd>
-          <dt>Verbindungsfunktionsstufe (VFS I bis IV)</dt><dd>Bedeutung einer Verbindung, I ist die höchste.</dd>
-          <dt>Angebotsqualität (SAQ A bis F)</dt><dd>Wie zügig man vorankommt, gemessen an der Luftliniengeschwindigkeit (Luftlinienentfernung geteilt durch Fahrzeit). A ist am besten.</dd>
-          <dt>Sensibel</dt><dd>Straße innerhalb bebauter Gebiete, an der in bis zu 15 m Abstand Wohnen, gemischte Nutzung, öffentliche Einrichtungen oder Sport-, Freizeit- und Erholungsflächen liegen. Autobahnen, Kraftfahrstraßen, Brücken, Tunnel und Strecken außerorts gelten als unsensibel.</dd>
-          <dt>Nullfall</dt><dd>Route ohne Rücksicht auf sensible Straßen.</dd>
-          <dt>Planfall</dt><dd>Route, die sensible Straßen so weit meidet, wie es die gewählte Ziel-Angebotsqualität erlaubt.</dd>
-          <dt>Netzanpassung</dt><dd>Versuchsweises Sperren, Verlangsamen oder Auf- und Abwerten einzelner Straßen.</dd>
+          <dt>Innergemeindliche Zentralität</dt><dd>Quelle oder Ziel des Lkw-Verkehrs im Gemeindegebiet, nach verkehrlicher Bedeutung in die Stufen A bis D eingeordnet (Tabelle unten).</dd>
+          <dt>Anbindungspunkt</dt><dd>Übergabepunkt zwischen dem gemeindlichen Netz und dem überörtlichen Straßennetz, in der Regel an der Gemeindegrenze.</dd>
+          <dt>Quell-/Zielverkehr</dt><dd>Verkehr zwischen einer Zentralität und einem Anbindungspunkt.</dd>
+          <dt>Binnenverkehr</dt><dd>Verkehr zwischen zwei Zentralitäten im Gemeindegebiet.</dd>
+          <dt>Durchgangsverkehr</dt><dd>Verkehr zwischen zwei Anbindungspunkten ohne Quelle oder Ziel im Gemeindegebiet.</dd>
+          <dt>Verflechtungsmatrix</dt><dd>Zusammenstellung aller Verkehrsbeziehungen zwischen Quellen und Zielen. Eine einzelne Beziehung wird als Relation bezeichnet.</dd>
+          <dt>Verbindungsfunktionsstufe (VFS I bis IV)</dt><dd>Einstufung der Verbindungsfunktion einer Relation; Stufe I bezeichnet die höchste Bedeutung.</dd>
+          <dt>Stufen der Angebotsqualität (SAQ A bis F)</dt><dd>Qualität der Erreichbarkeit einer Relation, bemessen an der Luftliniengeschwindigkeit (Luftlinienentfernung dividiert durch Reisezeit). Stufe A bezeichnet die beste Qualität.</dd>
+          <dt>Sensibel</dt><dd>Straßenabschnitt innerhalb bebauter Gebiete, an dem im Abstand von bis zu 15 m sensible Nutzungen liegen (Wohnen, gemischte Nutzung, öffentliche Einrichtungen, Sport-, Freizeit- und Erholungsflächen). Autobahnen, Kraftfahrstraßen, Brücken, Tunnel und Außerortsstrecken gelten als unsensibel.</dd>
+          <dt>Nullfall</dt><dd>Routenwahl ohne Berücksichtigung der Sensibilität; maßgeblich ist allein die Reisezeit.</dd>
+          <dt>Planfall</dt><dd>Routenwahl, die sensible Abschnitte im Rahmen der gewählten Ziel-Angebotsqualität nach Möglichkeit meidet.</dd>
+          <dt>Netzanpassung</dt><dd>Testweise Sperrung, Geschwindigkeitsreduzierung oder Auf- bzw. Abwertung einzelner Straßenabschnitte.</dd>
         </dl>
-        <p><b>Einstufung der Zentralitäten</b></p>
+        <p><b>Einstufung der Zentralitäten: Vorschlag auf Grundlage von Thiemermann (2024)</b></p>
         <table>
           <tr><th>Stufe</th><th>Beispiele</th></tr>
           <tr><td>A</td><td>Stahlwerk, Raffinerie, Kraftwerk über 100 MW, großer Chemie- oder Automobilstandort (über 3.000 Beschäftigte), internationaler Seehafen</td></tr>
@@ -293,11 +291,26 @@
           <tr><td>C</td><td>Zementwerk, Steinbruch, Müllverbrennung, Deponie</td></tr>
           <tr><td>D</td><td>Gewerbe-, Misch- und Sonderbauflächen</td></tr>
         </table>
+        <p><i>Quelle:</i> Thiemermann, Andre (2024): Regionale Güterverkehrsplanung – Entwicklung konzeptioneller Grundlagen. Dissertation, Bergische Universität Wuppertal.</p>
         <p>Einzelne Standorte können nach planerischer Bewertung höher oder niedriger eingestuft werden.</p>
       </details>
       <details>
-        <summary>Womit wird gerechnet?</summary>
-        <p>Grundlage ist ein großer Lkw: 40 t Gesamtgewicht, 2,55 m breit, 4 m hoch, 18,75 m lang, höchstens 85 km/h.</p>
+        <summary>Was für Daten werden in dem Tool verwendet?</summary>
+        <p>Das Tool nutzt ausschließlich öffentlich verfügbare Daten und Ihre eigenen Eingaben.</p>
+        <ul>
+          <li><b>Straßennetz:</b> OpenStreetMap (Stand Dezember 2026) mit Straßenklasse, Geschwindigkeit und Zugangsregeln.</li>
+          <li><b>Lkw-Beschränkungen:</b> SEVAS, das amtliche Verzeichnis der Straßenverkehrszeichen in NRW (Abruf Dezember 2026) (Fahrverbote, Gewichts-, Höhen-, Breiten- und Längengrenzen).</li>
+          <li><b>Bebauung und Nutzung:</b> ALKIS (amtliches Liegenschaftskataster) (Stand Oktober 2026) zeigt, wo Wohnen, gemischte Nutzung, öffentliche Einrichtungen sowie Sport-, Freizeit- und Erholungsflächen liegen.</li>
+          <li><b>Landbedeckung:</b> CORINE Land Cover (CLC5, Stand 2021, BKG) unterscheidet bebaute von unbebauten Gebieten.</li>
+          <li><b>Verwaltungsgrenzen:</b> VG250 (BKG) für Stadt- und Gemeindegrenzen.</li>
+          <li><b>Eigene Eingaben:</b> Zentralitäten, Anbindungspunkte und ihre Einstufung legen Sie selbst fest.</li>
+          <li><b>Adresssuche:</b> Die Suche nach Adressen nutzt Nominatim von OpenStreetMap.</li>
+        </ul>
+        <p>Aus Straßennetz, SEVAS, ALKIS und CLC5 wird vorab ein Netz berechnet, in dem jede Straße als sensibel oder unsensibel gekennzeichnet ist. Das Tool rechnet auf diesem Datenstand. Spätere Änderungen vor Ort sind darin nicht enthalten.</p>
+      </details>
+      <details>
+        <summary>Berechnungsgrundlagen</summary>
+        <p>Grundlage ist ein Lkw mit den Maximalmaßen nach StVZO: 40 t Gesamtgewicht, 2,55 m breit, 4 m hoch, 18,75 m lang, höchstens 85 km/h.</p>
         <p>Wohnstraßen werden deutlich, Kreisstraßen und kleinere Verbindungsstraßen leicht nachrangig gegenüber Bundes- und Landesstraßen behandelt.</p>
         <p><b>Berücksichtigte Beschränkungen:</b> die amtlichen Lkw-Beschränkungen aus SEVAS (NRW) und Angaben aus OpenStreetMap, also Fahrverbote sowie Grenzen für Gewicht, Höhe, Breite und Länge, auch wenn sie nur in eine Richtung gelten.</p>
         <p>Gesperrte Strecken werden nicht befahren. Strecken mit "Anlieger frei" oder "Lieferverkehr frei" werden nur genutzt, wenn ein Ziel anders kaum erreichbar ist.</p>
@@ -320,7 +333,7 @@
           <li><b>Linienstärke:</b> je dicker, desto höher die Verbindungsfunktionsstufe.</li>
           <li><b>Reihenfolge:</b> Das unterste Netz der Liste liegt auf der Karte oben.</li>
         </ul>
-        <p><b>Grenzen:</b> Das Ergebnis ist ein Planungsvorschlag und ersetzt keine Prüfung vor Ort. Es beruht auf den erfassten Standorten und auf dem Datenstand des Netzes. Zeitlich befristete Verbote gelten hier ganztägig, und nicht jedes Zusatzzeichen ist abgebildet.</p>
+        <p><b>Grenzen:</b> Das Ergebnis ist ein Planungsvorschlag und ersetzt keine Prüfung vor Ort. Sowohl die Routenwahl als auch die Ergebnisse basieren auf offenen Methoden und Daten. Das reelle Routenwahlverhalten kann abweichen. Es beruht auf den erfassten Standorten, dem Datenstand des Netzes und den verwendeten Eingangsdaten.</p>
       </details>
     </div>
 

@@ -355,6 +355,12 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
 - **Reiter „Anleitung“ (statisches HTML in `index.html`)**: nennt
   Fahrzeugmaße, Restriktionen und Sensibilitätsregel des Routinggraphen. Ändern
   sich `truck_40t.json` oder der Netzbau (`netz_bauen.py`), muss der Text mit.
+  Auch der Abschnitt „Was für Daten werden in dem Tool verwendet?“ nennt
+  die Datenstände (OSM, SEVAS, ALKIS, CLC5) und ist bei jedem neuen Netzstand
+  (`manifest.json` des Netzbaus) zu aktualisieren. Der Text enthält die
+  Quellenangaben zur Methodik (Kuchhäuser 2026) und zur Einstufung der
+  Zentralitäten (Thiemermann 2024); ein Word-Export des Textes ist nicht Teil
+  des Repos.
 - **Ergebnisnetze-Reihenfolge per ▲/▼ (`moveErgebnis()` in `app.js`)**:
   ändert nur die Position in `state.ergebnisse`, keine anderen
   Eigenschaften. Wirkt sich direkt auf die Zeichenreihenfolge auf der Karte
