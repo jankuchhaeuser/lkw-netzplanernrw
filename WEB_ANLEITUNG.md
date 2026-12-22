@@ -30,13 +30,21 @@ Verbindungen ab.
 ## 3. Die drei Ansichten
 
 Oben im Panel wechselst du zwischen **Hauptseite**, **Auswertung** und
-**Import & Export** — alle drei greifen auf denselben, im Browser gehaltenen
-Stand zu (Punkte, Ergebnisnetze). Ein Neuladen der Seite verwirft diesen
-Stand — nutze dafür den GeoPackage-Export unter "Import & Export"
-(Abschnitt 12).
+**Import & Export** — alle drei greifen auf denselben Stand zu (Punkte, Ergebnisnetze).
+
+**Projekt** (oben unter "Import & Export"): Der Stand (Punkte, Netzanpassungen, Einstellungen, Ergebnisnetze)
+wird in diesem Browser zwischengespeichert und nach dem Neuladen wiederhergestellt. "Projekt speichern" legt
+ihn als `.json`-Datei ab, "Projekt laden" ersetzt den aktuellen Stand durch eine solche Datei, "Neues Projekt"
+(zweimal klicken) verwirft ihn. Nicht enthalten sind Segmentierung, Auswertungstabellen und Handänderungen im
+Vorrangnetz-Fenster.
+
+Die **Auswertung** ist eine Momentaufnahme. Ändert sich die Auswahl der Netze, steht dort, auf welchen Netzen
+die angezeigten Zahlen beruhen; "Neu auswerten" aktualisiert sie. Nach einem Import zoomt die Karte auf die
+Punkte.
 
 Der Reiter **Anleitung** daneben erklärt Tool, Vorgehen, Begriffe, verwendete
-Daten (mit Datenstand) und Berechnungsgrundlagen direkt in der App.
+Daten (mit Datenstand) und Berechnungsgrundlagen direkt in der App. Ganz unten
+stehen unter „Hinweise“ der Haftungshinweis und Angaben zu Dissertation, Forschungsprojekt und Fördergeber.
 
 ## 4. Adresse suchen
 
@@ -52,7 +60,14 @@ oder wenn das Suchfeld geleert wird.
 
 ## 5. Punkte erfassen (Hauptseite)
 
-Unter "Erfassungsmodus" wählst du **Innergemeindliche Zentralität** oder
+Die Hauptseite ist in vier Schritte gegliedert, von denen immer einer geöffnet ist: **1 Quellen und Ziele erfassen**,
+**2 Berechnen**, **3 Netz anpassen** (optional), **4 Auswertung**. Ein Klick auf die Überschrift
+öffnet einen Schritt. Nach einer Berechnung öffnet sich Schritt 4.
+
+Zum Ausprobieren lädt der kleine Link **Beispieldatensatz laden (Wuppertal)** unten in Schritt 1 sechs Zentralitäten (A–C) und sechs
+Anbindungspunkte (Quellen: `web/frontend/beispieldaten/README.md`).
+
+In Schritt 1 wählst du **Innergemeindliche Zentralität** oder
 **Anbindungspunkt** und klickst auf die Karte. Im aufklappenden Popup gibst
 du einen Namen und die Kategorie an (Hierarchiestufe A–D für Zentralitäten,
 Straßenklasse für Anbindungspunkte) und bestätigst mit "Hinzufügen". Punkte
@@ -65,7 +80,8 @@ einklappbar (Klick auf die Überschrift), standardmäßig aufgeklappt.
 
 ## 6. OSM-Netz anzeigen (optional)
 
-Haken bei "OSM-Netz und OSM-Way-IDs anzeigen" setzen und ausreichend
+Die Kartenebenen (Abschnitte 6 und 7) liegen im Kasten **Kartenebenen** oben rechts auf der Karte.
+Dort den Haken bei "OSM-Netz und Way-IDs" setzen und ausreichend
 reinzoomen (ab Zoomstufe 13): die sichtbaren OSM-Kanten werden mit ihrer
 Way-ID beschriftet. Ein Klick auf eine Kante übernimmt ihre ID direkt in
 das Textfeld der Netzanpassung (Abschnitt 8).
@@ -84,7 +100,7 @@ jedem Modus rot hervorgehoben.
 
 ## 7. Amtliche Referenzlayer anzeigen (optional)
 
-Drei Haken unter "Amtliche Referenzlayer (WFS)":
+Drei Haken im Kasten "Kartenebenen":
 
 - **SEVAS Lkw-Restriktionen** (nur NRW, analog zur gleichnamigen Checkbox im
   QGIS-Plugin): amtliche Lkw-Restriktionssegmente, rot dargestellt.
@@ -136,7 +152,7 @@ keinen GraphHopper-Server.
 
 ## 10. Berechnen
 
-Unter "Berechnung" **Nullfall** oder **Planfall** (mit Ziel-SAQ) wählen,
+In Schritt 2 **Nullfall** oder **Planfall** (mit Ziel-SAQ) wählen,
 gewünschte Verkehrsarten ankreuzen, "Berechnen" klicken. Anbindungspunkte
 sind dabei optional — ohne sie liefert Quell-/Zielverkehr und
 Durchgangsverkehr keine Relationen, Binnenverkehr zwischen mindestens zwei
@@ -156,6 +172,10 @@ Eintrag lässt sich die Reihenfolge der Liste ändern — bei sich
 der Karte gezeichnet, nützlich um ein verdecktes Ergebnisnetz sichtbar zu
 machen.
 
+Die Legende **Ergebnisnetz** unten rechts auf der Karte erklärt die Linien: Die Stärke zeigt die
+Verbindungsfunktionsstufe. Die Farbe zeigt bei einem sichtbaren Netz ebenfalls die Stufe (Blau, dunkel =
+höher), bei mehreren Netzen das jeweilige Netz; "Farbe: Stufe" und "Farbe: Netz" schalten um.
+
 Über dem "Berechnen"-Button steht vorab der Aufwand (Anzahl der Relationen).
 Ab dem zweiten Lauf je Modus kommt eine geschätzte Dauer aus dem letzten Lauf
 dazu, während der Berechnung die Restzeit. Mit "Abbrechen" lässt sich ein Lauf
@@ -163,12 +183,12 @@ stoppen; Teilergebnisse werden dabei verworfen.
 
 ### Netz in Kanten segmentieren
 
-Unter der Ergebnisnetze-Liste: ein **einzelnes** Ergebnisnetz aus dem
+In Schritt 4 unter der Liste: ein **einzelnes** Ergebnisnetz aus dem
 Dropdown wählen (nicht mehrere gleichzeitig), "Netz in Kanten
 segmentieren" klicken. Das Ergebnis erscheint als eigener Eintrag
 "`<Ergebnisnetz>`\_segmentiert" in der Liste — eine abgeleitete Ansicht, die
-das Netz in einzelne OSM-Kanten mit dominanter VFS-Stufe und
-Verbindungszählung auflöst. Ein Klick auf eine segmentierte Kante hebt sie
+das Netz in einzelne OSM-Kanten mit höchster VFS-Stufe und
+Anzahl der Verbindungen je Straße auflöst. Ein Klick auf eine segmentierte Kante hebt sie
 schwarz hervor und öffnet ein Popup mit allen Attributen (Nutzart,
 Einwohner, Lärmpunkte, Lkw-Unfälle, Luftmessstellen). Braucht
 `osm_network.csv`.
@@ -236,15 +256,18 @@ ein eigenes Fenster, in dem aus diesem Netz ein Vorrangnetz abgeleitet wird:
 
 ### Wirkung auf die Navigation
 
-Im Reiter „2 · Wirkung“ lässt sich untersuchen, wie sich das Vorrangnetz auf die Routenwahl in einer
+Das Fenster ist wie die Hauptseite in Schritte gegliedert (**1 Vorrangnetz**, **2 Wirkung**, **3 Export**);
+Kartenebenen und Legende liegen auf der Karte. In Schritt **2 Wirkung** lässt sich untersuchen, wie sich das Vorrangnetz auf die Routenwahl in einer
 Navigationssoftware auswirken kann:
 
 1. Die Relationen des Ergebnisnetzes (Eingangsmatrix) werden auf das OSM-Straßennetz umgelegt, einmal ohne
    Vorrangnetz (Nullfall) und einmal mit Vorrangnetz.
 2. Der Regler „Einfluss des Vorrangnetzes auf das Routing“ (0 bis 1) legt fest, wie stark das übrige Netz
-   gemieden wird (GraphHopper-Priority 1 − Einfluss, mindestens 0,05). Empfohlen ist 0,75, das entspricht einem
-   Widerstandsverhältnis von 1 : 4 wie bei bevorzugten Strecken in PTV xServer. „übernehmen“ setzt den
-   Empfehlungswert.
+   gemieden wird. Standardwert ist 0,25: Der Widerstand auf Straßen außerhalb der Vorrangroute wird um 33 %
+   erhöht. „übernehmen“ setzt den Standardwert. Unter „Verlagerung im gesamten OSM-Straßennetz“ steht, wie sich
+   die Fahrleistung zwischen Vorrangnetz, übrigen und sensiblen Straßen verschiebt. Die Eingangsmatrix enthält
+   keine Fahrtenanzahl je Relation; jede Relation wird einmal umgelegt. Straßen ohne Fahrten sind in der
+   Karte hellgrau (ab Zoomstufe 11, unter 13 nur Hauptverkehrsstraßen).
 3. „Wirkung berechnen“ startet die Umlegung (abbrechbar). Die Kantenfarbe zeigt, ob eine Kante gegenüber dem
    Nullfall mehr (rot) oder weniger Relationen (blau) aufnimmt; ein Klick auf eine Kante nennt die Zahlen. Das
    Vorrangnetz ist grün unterlegt. Die Tabelle zeigt Fahrleistung, Fahrzeit und den Anteil des Vorrangnetzes an
@@ -253,7 +276,7 @@ Navigationssoftware auswirken kann:
 Hinweis: Wie stark ein Vorrangnetz tatsächlich berücksichtigt wird, hängt von der Implementierung des
 jeweiligen Navigationsanbieters ab. Die Berechnung ist keine Prognose für ein bestimmtes Produkt. Je nach
 Nutzerdichte kann das Vorrangnetz zusätzlichen Verkehr aufnehmen müssen; eine begleitende Evaluation der
-Verlagerungswirkung wird empfohlen (Kuchhäuser 2026).
+Verlagerungswirkung wird empfohlen.
 
 Voraussetzung ist die Datei `way_attribute.csv` im Projektordner.
 

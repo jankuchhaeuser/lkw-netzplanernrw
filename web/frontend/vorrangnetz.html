@@ -9,8 +9,32 @@
 <style>
   html, body { margin: 0; height: 100%; font-family: sans-serif; font-size: 14px; }
   #app { display: flex; height: 100%; }
+  #map-wrap { flex: 1 1 auto; position: relative; display: flex; min-width: 0; }
   #map { flex: 1 1 auto; }
-  #panel { width: 340px; flex: 0 0 auto; overflow-y: auto; padding: 12px; box-sizing: border-box;
+  .karten-box { position: absolute; z-index: 10; background: #fff; border: 1px solid #ccc; border-radius: 4px;
+    padding: 4px 10px; font-size: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.15); }
+  .karten-box[hidden] { display: none; }
+  #ebenen { top: 10px; right: 10px; width: 210px; }
+  #ebenen summary { cursor: pointer; padding: 4px 0; font-weight: 600; color: #000; font-size: 12px; margin: 0; }
+  #ebenen label { display: block; margin: 4px 0; }
+  #ebenen .hint { margin: 0 0 4px 20px; font-size: 11px; }
+  #ebenen .hint:empty { display: none; }
+  #karten-legende { right: 10px; bottom: 34px; width: 220px; padding: 6px 10px; max-height: 55%; overflow-y: auto; }
+  .schritt { border: 1px solid #ddd; border-radius: 4px; background: #fff; padding: 0 8px; margin-top: 8px; }
+  .schritt > summary { display: flex; align-items: center; gap: 8px; padding: 9px 0; margin: 0; cursor: pointer;
+    font-size: 13px; font-weight: 600; color: #000; list-style: none; }
+  .schritt > summary::-webkit-details-marker { display: none; }
+  .schritt > summary::after { content: "▸"; color: #888; margin-left: auto; font-weight: 400; }
+  .schritt[open] > summary::after { content: "▾"; }
+  .schritt[open] { padding-bottom: 8px; }
+  .schritt-nr { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px;
+    border-radius: 50%; background: #ddd; font-size: 12px; flex: none; }
+  .schritt[open] .schritt-nr { background: #333; color: #fff; }
+  .schritt-weiter { width: 100%; padding: 6px; margin-top: 10px; cursor: pointer; }
+  .seitentitel { margin-top: 0; }
+  fieldset { border: 1px solid #ddd; margin: 0 0 4px; }
+  #wirkung-btn { width: 100%; padding: 8px; cursor: pointer; }
+  #panel { width: 320px; flex: 0 0 auto; overflow-y: auto; padding: 12px; box-sizing: border-box;
            border-left: 1px solid #ccc; background: #fafafa; }
   #panel h2 { font-size: 15px; margin: 0 0 4px; }
   #panel h3 { font-size: 13px; margin: 16px 0 4px; }
@@ -25,14 +49,10 @@
   .box input[type=text] { width: 100%; box-sizing: border-box; }
   .legende span.linie { display: inline-block; width: 28px; height: 0; vertical-align: middle; margin-right: 6px; }
   .legende div { margin: 3px 0; }
+  #karten-legende .hint { font-size: 11px; }
   #status { color: #a00; font-size: 12px; margin-top: 6px; }
   #info td { padding: 1px 6px 1px 0; vertical-align: top; }
   #info td:first-child { color: #666; }
-  .tabs { display: flex; gap: 4px; margin: 10px 0 0; border-bottom: 1px solid #ccc; }
-  .tab { flex: 1; padding: 6px 8px; border: 1px solid transparent; border-bottom: none; background: none;
-         cursor: pointer; font-size: 13px; border-radius: 4px 4px 0 0; color: #555; }
-  .tab.aktiv { background: #fff; border-color: #ccc; color: #000; font-weight: 600; position: relative; top: 1px; }
-  .tab:disabled { cursor: default; opacity: .5; }
   .slider-zeile { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
   .slider-zeile input[type=range] { flex: 1; margin: 0; }
   .slider-zeile output { min-width: 2.6em; text-align: right; font-weight: 600; }
@@ -42,15 +62,13 @@
   .notiz p { margin: 0 0 4px; }
   details > summary { cursor: pointer; color: #555; font-size: 12px; margin-top: 4px; }
   details p { margin: 4px 0; font-size: 12px; color: #444; }
-  button.primaer { background: #1b9e77; color: #fff; border: none; border-radius: 4px; padding: 7px; font-weight: 600; }
-  button.primaer:disabled { background: #9bb; cursor: default; }
   button.link { background: none; border: none; padding: 0; color: #0b5cad; cursor: pointer; text-decoration: underline;
                 font-size: inherit; width: auto; margin: 0; }
   progress { width: 100%; margin-top: 6px; }
-  table.kennzahlen { width: 100%; border-collapse: collapse; font-size: 12px; }
-  table.kennzahlen th { text-align: right; font-weight: 600; color: #555; padding: 2px 0 2px 6px; white-space: nowrap; }
+  table.kennzahlen { width: 100%; border-collapse: collapse; font-size: 11px; }
+  table.kennzahlen th { text-align: right; font-weight: 600; color: #555; padding: 2px 0 2px 4px; }
   table.kennzahlen th:first-child { text-align: left; padding-left: 0; }
-  table.kennzahlen td { text-align: right; padding: 2px 0 2px 6px; border-top: 1px solid #eee; white-space: nowrap; }
+  table.kennzahlen td { text-align: right; padding: 2px 0 2px 4px; border-top: 1px solid #eee; white-space: nowrap; }
   table.kennzahlen td:first-child { text-align: left; padding-left: 0; color: #444; white-space: normal; }
   .legende .stufe { display: inline-block; width: 28px; height: 10px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
   .veraltet { color: #a15c00; font-size: 12px; margin-top: 6px; }
@@ -58,17 +76,38 @@
 </head>
 <body>
 <div id="app">
-  <div id="map"></div>
-  <div id="panel">
-    <h2>Vorrangnetz ableiten<span class="badge">experimentell</span></h2>
-    <p class="hint" id="quelle">Lade Ergebnisnetz ...</p>
-    <div class="tabs" role="tablist">
-      <button type="button" class="tab aktiv" role="tab" data-tab="vorrang">1 · Vorrangnetz</button>
-      <button type="button" class="tab" role="tab" data-tab="wirkung">2 · Wirkung</button>
+  <div id="map-wrap">
+    <div id="map"></div>
+    <details id="ebenen" class="karten-box" open>
+      <summary>Kartenebenen</summary>
+          <label><input type="checkbox" id="restriktionen-cb" checked /> Restriktionen (SEVAS/OSM)</label>
+      <p class="hint" id="restriktionen-hinweis"></p>
+      <label><input type="checkbox" id="osmnetz-cb" checked /> Weiteres OSM-Netz</label>
+      <p class="hint" id="osmnetz-hinweis"></p>
+    </details>
+    <div id="karten-legende" class="karten-box">
+      <div class="legende" id="vorrang-legende">
+        <strong>Legende</strong>
+      <div><span class="linie" style="border-top: 5px solid #1b9e77"></span>Vorrangnetz</div>
+      <div><span class="linie" style="border-top: 5px solid #9c27b0"></span>manuell hinzugefügt</div>
+      <div><span class="linie" style="border-top: 5px solid #f28e2b"></span>manuell entfernt</div>
+      <div><span class="linie" style="border-top: 3px solid #4d4d4d"></span>Ergebnisnetz, nicht markiert</div>
+      <div><span class="linie" style="border-top: 4px solid #b8b8b8"></span>weiteres OSM-Netz</div>
+      <div><span class="linie" style="border-top: 3px solid #ff0000"></span>Restriktion (nicht wählbar)</div>
+      <div class="hint" style="margin:6px 0 0">Die Linienstärke entspricht der Verbindungsfunktionsstufe (dick = VFS I).</div>
     </div>
+      <div class="legende" id="wirkung-legende" hidden></div>
+    </div>
+  </div>
+  <div id="panel">
+    <h2>Lkw-NetzplanerNRW</h2>
+    <h3 class="seitentitel">Vorrangnetz ableiten<span class="badge">experimentell</span></h3>
+    <p class="hint" id="quelle">Lade Ergebnisnetz ...</p>
 
-    <div id="tab-vorrang">
-    <h3>Kriterien</h3>
+    <details class="schritt" name="schritt" id="schritt-vorrang" open>
+      <summary><span class="schritt-nr">1</span> Vorrangnetz</summary>
+      <fieldset>
+        <legend>Kriterien</legend>
     <label class="kriterium fest"><input type="checkbox" checked disabled /> Restriktionsfrei (immer)
       <small>Strecken mit Lkw-Durchfahrtsbeschränkungen sowie allgemeinen Durchfahrtsbeschränkungen gehören nie zum Vorrangnetz.</small></label>
     <p class="hint" style="margin-top:8px">Alle angehakten Kriterien müssen zutreffen. Je mehr Haken, desto kleiner der Vorschlag.</p>
@@ -84,84 +123,70 @@
       <label style="margin-left:8px"><input type="checkbox" data-kriterium="vfs_iii" /> III</label>
       <small>Strecken mit hoher (angestrebter) Bedeutung für den Lkw-Verkehr. Mehrere Stufen gelten zusammen (I, II oder III).</small></div>
 
-    <h3>Auswahl</h3>
+      </fieldset>
     <div class="box">
       <div id="statistik">–</div>
       <p class="hint" style="margin-top:6px">Der Vorschlag lässt sich von Hand ändern: Ein Klick auf ein Segment nimmt es in das Vorrangnetz auf oder entfernt es. Auch Segmente außerhalb des Ergebnisnetzes lassen sich aufnehmen (ab Zoomstufe 11 sichtbar).</p>
       <button type="button" id="reset-btn" disabled>Manuelle Änderungen zurücksetzen</button>
     </div>
 
-    <h3>Karte</h3>
-    <div class="box">
-      <label><input type="checkbox" id="restriktionen-cb" checked /> Restriktionen anzeigen (SEVAS/OSM)</label>
-      <p class="hint" id="restriktionen-hinweis" style="margin:4px 0 0"></p>
-      <label style="display:block;margin-top:8px"><input type="checkbox" id="osmnetz-cb" checked /> OSM-Netz außerhalb des Ergebnisnetzes anzeigen und wählbar machen</label>
-      <p class="hint" id="osmnetz-hinweis" style="margin:4px 0 0"></p>
-    </div>
-    <div class="box legende">
-      <div><span class="linie" style="border-top: 5px solid #1b9e77"></span>Vorrangnetz</div>
-      <div><span class="linie" style="border-top: 5px solid #9c27b0"></span>manuell hinzugefügt</div>
-      <div><span class="linie" style="border-top: 5px solid #f28e2b"></span>manuell entfernt</div>
-      <div><span class="linie" style="border-top: 3px solid #4d4d4d"></span>Ergebnisnetz, nicht markiert</div>
-      <div><span class="linie" style="border-top: 4px solid #b8b8b8"></span>weiteres OSM-Netz (anklickbar)</div>
-      <div><span class="linie" style="border-top: 3px solid #ff0000"></span>Restriktion (nicht wählbar)</div>
-      <div class="hint" style="margin:6px 0 0">Die Linienstärke entspricht der Verbindungsfunktionsstufe (dick = VFS I).</div>
-    </div>
     <div class="box">
       <strong>Zuletzt angeklicktes Segment</strong>
       <table id="info"><tr><td colspan="2" class="hint">noch keines</td></tr></table>
     </div>
 
-    <h3>Export</h3>
-    <div class="box">
-      <p class="hint">GeoPackage mit allen Segmenten des Ergebnisnetzes. Das Feld <code>vorrang</code> trennt das Vorrangnetz vom Rest.</p>
-      <label>Dateiname <input type="text" id="dateiname" placeholder="optional, sonst automatisch erzeugt" /></label>
-      <button type="button" id="export-btn" disabled>Als GeoPackage exportieren</button>
-    </div>
-    </div>
+      <button type="button" class="schritt-weiter" data-weiter="schritt-wirkung">Weiter zur Wirkung</button>
+    </details>
 
-    <div id="tab-wirkung" hidden>
-      <h3>Wirkung auf die Navigation</h3>
+    <details class="schritt" name="schritt" id="schritt-wirkung">
+      <summary><span class="schritt-nr">2</span> Wirkung</summary>
       <p class="hint" id="wirkung-intro">Die Relationen der Eingangsmatrix werden auf das OSM-Straßennetz umgelegt: einmal ohne (Nullfall) und einmal mit Vorrangnetz. Die Kantenfarbe zeigt, ob eine Kante gegenüber dem Nullfall mehr oder weniger Relationen aufnimmt.</p>
 
       <p class="hint" id="wirkung-eingang" style="margin:0"></p>
+      <p class="hint" id="wirkung-netz-hinweis" style="margin:2px 0 0"></p>
       <div class="box">
         <label for="einfluss"><strong>Einfluss des Vorrangnetzes auf das Routing</strong></label>
         <div class="slider-zeile">
-          <input type="range" id="einfluss" min="0" max="1" step="0.05" value="0.75" />
-          <output id="einfluss-wert" for="einfluss">0,75</output>
+          <input type="range" id="einfluss" min="0" max="1" step="0.05" value="0.25" />
+          <output id="einfluss-wert" for="einfluss">0,25</output>
         </div>
         <div class="slider-skala"><span>0 · kein Einfluss</span><span>1 · maximal</span></div>
         <p class="hint" id="einfluss-erklaerung" style="margin:6px 0 0"></p>
-        <p class="hint" style="margin:2px 0 8px">Empfehlung: <span id="einfluss-empfehlung-wert">0,75</span>
-          <button type="button" class="link" id="einfluss-empfehlung">übernehmen</button></p>
-        <button type="button" class="primaer" id="wirkung-btn" disabled>Wirkung berechnen</button>
+        <p class="hint" style="margin:2px 0 8px">Standardwert: <span id="einfluss-standard-wert">0,25</span>
+          <button type="button" class="link" id="einfluss-standard">übernehmen</button></p>
+        <button type="button" id="wirkung-btn" disabled>Wirkung berechnen</button>
         <p class="veraltet" id="wirkung-grund" hidden></p>
         <progress id="wirkung-fortschritt" max="1" value="0" hidden></progress>
         <div class="veraltet" id="wirkung-veraltet" hidden>Das Vorrangnetz wurde seit der Berechnung geändert. Bitte neu berechnen.</div>
       </div>
 
       <div class="notiz">
-        <p><strong>Hinweis:</strong> Ob und wie stark ein Vorrangnetz bei der Routenwahl berücksichtigt wird, hängt von der Implementierung des jeweiligen Navigationsanbieters ab. Die Berechnung bildet eine übliche Umsetzung ab (Anhebung des Widerstands des übrigen Netzes über die Priority in GraphHopper) und ist keine Prognose für ein bestimmtes Produkt.</p>
+        <p><strong>Hinweis:</strong> Ob und wie stark ein Vorrangnetz bei der Routenwahl berücksichtigt wird, hängt von der Implementierung des jeweiligen Navigationsanbieters ab. Die Berechnung bildet eine übliche Umsetzung ab (höherer Widerstand auf den Straßen außerhalb der Vorrangroute) und ist keine Prognose für ein bestimmtes Produkt.</p>
+        <p>Die Ergebnisse beziehen sich auf die Eingangsmatrix. Diese enthält keine Anzahl an Fahrten je Relation; jede Relation wird einmal umgelegt.</p>
         <details>
           <summary>Verlagerungswirkung</summary>
-          <p>Je nach Nutzerdichte der Anwendungen kann das Vorrangnetz zusätzlichen Verkehr aufnehmen müssen. Es sollte dafür geeignet sein oder ertüchtigt werden; eine begleitende Evaluation der Verlagerungswirkung wird empfohlen (Kuchhäuser 2026).</p>
+          <p>Je nach Nutzerdichte der Anwendungen kann das Vorrangnetz zusätzlichen Verkehr aufnehmen müssen. Es sollte dafür geeignet sein oder ertüchtigt werden; eine begleitende Evaluation der Verlagerungswirkung wird empfohlen.</p>
         </details>
         <details>
-          <summary>Begründung des Empfehlungswerts</summary>
-          <p>Der Wert 0,75 entspricht einer Priority von 0,25 für das übrige Netz, also einem Widerstandsverhältnis von 1 : 4. Anbieter veröffentlichen ihre Gewichte kaum einheitlich. Als Anhaltspunkt dient PTV xServer: Für bevorzugte Strecken („Preferred Routes“) ist dort ein Bonus von −75 % auf die Segmentkosten hinterlegt, ebenfalls ein Verhältnis von 1 : 4
-            (<a href="https://xserver2-dashboard.cloud.ptvgroup.com/dashboard/Content/TechnicalConcepts/FeatureLayer/PTV_PreferredRoutes.htm" target="_blank" rel="noopener">PTV PreferredRoutes</a>).
-            Die GraphHopper-Dokumentation nutzt für Priorities Beispielwerte zwischen 0,1 und 0,8
-            (<a href="https://github.com/graphhopper/graphhopper/blob/master/docs/core/custom-models.md" target="_blank" rel="noopener">Custom Models</a>).
-            HERE führt bevorzugte Lkw-Strecken als Netzattribut, nennt aber keine Gewichte.</p>
+          <summary>Einordnung des Standardwerts</summary>
+          <p>Der Standardwert 0,25 bildet eine zurückhaltende Bevorzugung ab: Der Widerstand auf den übrigen Straßen wird um 33 % erhöht. Er ist eine Annahme und nicht aus Anbieterangaben abgeleitet.</p>
           <p>Weil der Wert je Anbieter abweicht, sollte die Wirkung für mehrere Einstellungen geprüft werden, z. B. 0,25 · 0,5 · 0,75.</p>
         </details>
       </div>
 
       <h3>Ergebnis</h3>
       <div class="box" id="wirkung-ergebnis"><span class="hint">noch nicht berechnet</span></div>
-      <div class="box legende" id="wirkung-legende" hidden></div>
+    </details>
+
+    <details class="schritt" name="schritt" id="schritt-export">
+      <summary><span class="schritt-nr">3</span> Export</summary>
+    <div class="box">
+      <p class="hint">GeoPackage mit allen Segmenten des Ergebnisnetzes. Das Feld <code>vorrang</code> trennt das Vorrangnetz vom Rest.</p>
+      <label>Dateiname <input type="text" id="dateiname" placeholder="optional, sonst automatisch erzeugt" /></label>
+      <button type="button" id="export-btn" disabled>Als GeoPackage exportieren</button>
     </div>
+    </details>
+
     <div id="status"></div>
   </div>
 </div>

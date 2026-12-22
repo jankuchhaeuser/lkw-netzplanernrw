@@ -34,6 +34,7 @@ const map = new maplibregl.Map({
   style: "https://tiles.openfreemap.org/styles/liberty",
   center: [7.46, 51.51],
   zoom: 8,
+  attributionControl: { compact: false, customAttribution: '<a href="https://maplibre.org/" target="_blank">MapLibre</a>' }, // bleibt aufgeklappt
 });
 map.addControl(new maplibregl.NavigationControl(), "top-left");
 
@@ -266,8 +267,8 @@ function ladeOsmNetz() {
       quelle.setData(geojson);
       hinweis.textContent = geojson.truncated
         ? "Nur ein Teil des Netzes ist dargestellt, bitte weiter hineinzoomen."
-        : `${geojson.features.length} weitere Segmente im Ausschnitt, anklickbar` +
-          (nurHvs ? ` (nur Hauptverkehrsstraßen, ab Zoomstufe ${OSM_NETZ_ALLE_ZOOM} alle Straßen).` : ".");
+        : `${geojson.features.length} weitere Segmente im Ausschnitt` +
+          (nurHvs ? ` (nur Hauptverkehrsstraßen, ab höherer Zoomstufe alle Straßen).` : ".");
     })
     .catch((err) => (hinweis.textContent = String(err.message || err)));
 }

@@ -70,6 +70,14 @@ gesteuert über `updateAnsicht()` in `app.js`) — kein serverseitiges Routing,
 kein Neuladen.
 
 ### Hauptseite (`#bedienung-ansicht`)
+- Vier Schritte als exklusives Akkordeon (`<details name="schritt">`): 1 Quellen und Ziele erfassen, 2 Berechnen,
+  3 Netz anpassen (optional), 4 Auswertung. Die Kopfzeile zeigt Anzahlen; `oeffneSchritt(n)` öffnet
+  Schritt 4 nach einem Ergebnis und Schritt 3 nach einem Klick auf eine Kante. `#status` klebt am unteren Rand
+- „Beispieldatensatz laden“ holt `beispieldaten/wuppertal.gpkg` (versioniert, Ausnahme in `.gitignore`) und
+  importiert es über `/api/import/punkte`; vorhandene Namen werden übersprungen
+- Kartenebenen (OSM-Netz, SEVAS, ALKIS, VG250) als Kasten `#ebenen` oben rechts auf der Karte
+- Legende `#netz-legende` unten rechts: Linienstärke = VFS; Farbe nach VFS (ein sichtbares Netz,
+  `VFS_FARBEN`) oder je Netz (mehrere), umschaltbar (`farbModus()`)
 - Erfassungsmodus (Innergemeindliche Zentralität / Anbindungspunkt) per
   Kartenklick, Popup-Formular für Name + Kategorie
   (Hierarchiestufe A–D bzw. Straßenklasse). Marker lassen sich per
@@ -97,12 +105,19 @@ kein Neuladen.
   OSM-Kanten aufgelöst
 
 ### Auswertung (`#auswertung-ansicht`)
+- Momentaufnahme; weicht die Auswahl von der ausgewerteten ab, erscheint ein Hinweis mit den zugrunde
+  liegenden Netzen und „Neu auswerten“ (keine automatische Neuberechnung)
 - Eigene Netzzustand-Auswahl (`auswertungAuswahl`, ein `Set` von
   Ergebnis-IDs) — unabhängig von den Kartenhäkchen der Ergebnisnetze-Liste
 - Verbindungsbezogen (SAQ-Verteilung) und Netzbezogen (Netz-Kennzahlen),
   je mit Tabelle/Diagramm-Umschaltung und Absolut/Relativ-Umschaltung
 
 ### Import & Export (`#export-ansicht`)
+- Projekt (`projekt.js`): JSON mit `format: "lkw-netzplaner-projekt"`, `version: 1` (Punkte, Netzanpassungen,
+  Einstellungen, Ergebnisnetze, Auswertungsauswahl, Zähler). Zwischenspeicher in IndexedDB `lkw-netzplaner`
+  (Vergleich alle 2 s), Wiederherstellung beim Laden der Karte. Laden und „Neues Projekt“ ersetzen den
+  Zwischenstand und laden die Seite neu
+- Nach dem Punkte-Import zoomt die Karte auf die importierten Punkte (`zoomeAufPunkte`)
 - Innergemeindliche Zentralitäten & Anbindungspunkte als GeoPackage
   exportieren/importieren
 - Ergebnisnetze als GeoPackage exportieren
@@ -125,8 +140,8 @@ Alle POST-Endpunkte erwarten/liefern JSON, außer wo vermerkt.
 | `POST /api/verflechtungsmatrix` | Luftlinien-Vorschau der Relationen vor der Umlegung (Direktimport, kein GraphHopper nötig) |
 | `POST /api/vorrangnetz/kandidaten` | Experimentell. Nimmt kompakte Ergebnisnetz-Features (`vfs`, `osm_way_ids`) und liefert je Way Geometrie und Kriterienwerte (`restriktionsfrei`, `unsensibel`, `anbaufrei`, `hvs`, `vfs`) aus `way_attribute.csv` |
 | `GET /api/vorrangnetz/restriktionen` | Experimentell. Ways mit Restriktion für den Bemessungs-Lkw im Kartenausschnitt (`min_lon`, `min_lat`, `max_lon`, `max_lat`), gedeckelt auf `VORRANG_RESTRIKTIONEN_MAX_FEATURES=5000`; Anzeige im Vorrangnetz-Fenster ab Zoom 11 |
-| `GET /api/vorrangnetz/osm_netz` | Experimentell. Alle restriktionsfreien OSM-Ways im Kartenausschnitt (gleiche Parameter wie `restriktionen`), Parameter `nur_hvs` begrenzt auf Hauptverkehrsstraßen; gedeckelt auf `VORRANG_OSM_NETZ_MAX_FEATURES=8000` (`..._HVS_MAX_FEATURES=15000`); im Vorrangnetz-Fenster ab Zoom 11, unter Zoom 13 nur Hauptverkehrsstraßen, damit sich auch Ways außerhalb des Ergebnisnetzes aufnehmen lassen |
-| `POST /api/vorrangnetz/wirkung` | Experimentell. Body `{relationen:[{von:[lon,lat], bis:[lon,lat]}], vorrang_way_ids:[…], einfluss:0..1}`. Legt die Relationen über GraphHopper zweimal auf das OSM-Netz um (Nullfall und mit Vorrangnetz) und liefert als NDJSON-Stream `progress`-Zeilen, am Ende `result` mit `kennzahlen` (Fahrleistung, Fahrzeit, Anteil Vorrangnetz, geänderte Routen …) und `geojson` (je befahrenem Way `n0`, `n1`, `diff`, `vorrang`). Die Nullfall-Umlegung wird je Relationsliste zwischengespeichert (`WIRKUNG_NULLFALL_CACHE_MAX`) |
+| `GET /api/vorrangnetz/osm_netz` | Experimentell. Alle restriktionsfreien OSM-Ways im Kartenausschnitt (gleiche Parameter wie `restriktionen`), Parameter `nur_hvs` begrenzt auf Hauptverkehrsstraßen; gedeckelt auf `VORRANG_OSM_NETZ_MAX_FEATURES=8000` (`..._HVS_MAX_FEATURES=15000`); im Vorrangnetz-Fenster ab Zoom 11, unter Zoom 13 nur Hauptverkehrsstraßen, damit sich auch Ways außerhalb des Ergebnisnetzes aufnehmen lassen. Mit `mit_restriktionen=true` auch Ways mit Restriktion (hellgraues Hintergrundnetz im Schritt „2 Wirkung“) |
+| `POST /api/vorrangnetz/wirkung` | Experimentell. Body `{relationen:[{von:[lon,lat], bis:[lon,lat]}], vorrang_way_ids:[…], einfluss:0..1}`. Legt die Relationen über GraphHopper zweimal auf das OSM-Netz um (Nullfall und mit Vorrangnetz) und liefert als NDJSON-Stream `progress`-Zeilen, am Ende `result` mit `kennzahlen` (Fahrleistung, Fahrzeit, Anteil Vorrangnetz, geänderte Routen …), `verlagerung` (Fahrleistung in Vorrangnetz, übrigem und sensiblem Netz je `[Nullfall, mit Vorrang]`, Straßenlänge mit mehr/weniger Relationen; über alle befahrenen Ways, nicht nur das Ergebnisnetz) und `geojson` (je befahrenem Way `n0`, `n1`, `diff`, `vorrang`). Die Nullfall-Umlegung wird je Relationsliste zwischengespeichert (`WIRKUNG_NULLFALL_CACHE_MAX`) |
 | `POST /api/vorrangnetz/export_gpkg` | Experimentell. Schreibt alle Kandidaten als GeoPackage (Layer `vorrangnetz` mit Feld `vorrang`/`manuell`, Layer `parameter` mit Quelle, Kriterien, Verknüpfung) |
 | `POST /api/segmentierung` | Zerlegt die übergebenen Ergebnisnetz-Features in einzelne OSM-Kanten mit VFS-/Verkehrsart-/Umfeldnutzungs-Attributen |
 | `POST /api/auswertung/verbindungsbezogen` | SAQ-Verteilung je Netzzustand (braucht kein `osm_network.csv`) |
@@ -158,7 +173,10 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   (`VFS_BREITE` in `vorrangnetz.js`, identisch zu `VFS_LINE_WIDTH_PX` in
   `app.js`). Die Restriktionen (rot, wie `SEVAS_FARBE` in `app.js`; „manuell entfernt“ ist daher orange) kommen aus einem beim
   Start gebauten GeoDataFrame nur der Ways mit Restriktion.
-  **Wirkung auf die Navigation (Tab „2 · Wirkung“, `vorrangnetz_wirkung.js`)**:
+  **Aufbau des Fensters** wie auf der Hauptseite: drei Schritte als Akkordeon (1 Vorrangnetz, 2 Wirkung,
+3 Export), Kartenebenen und Legende als Kästen auf der Karte; der offene Schritt bestimmt die Kartendarstellung.
+
+**Wirkung auf die Navigation (Schritt „2 Wirkung“, `vorrangnetz_wirkung.js`)**:
   Die Eingangsmatrix kommt aus dem Ergebnisnetz (Start und Ziel je Route,
   `relationen` in der `localStorage`-Übergabe). Der Regler „Einfluss“ (0 bis 1)
   setzt die GraphHopper-**Priority der Kanten außerhalb des Vorrangnetzes** auf
@@ -178,10 +196,12 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   in den Kennzahlen, Hinweis im Fenster). Kantenfarbe: Differenz der Relationen
   je Way in vier Klassen je Seite (Zunahme rot, Abnahme blau, unverändert grau,
   Klassenbreite `ceil(max|Differenz| / 4)`), das Vorrangnetz ist grün
-  unterlegt. **Empfohlener Standardwert 0,75** (Priority 0,25, Widerstand ×4):
-  PTV xServer setzt für bevorzugte Strecken („Preferred Routes“) einen Bonus
-  von −75 % auf die Segmentkosten hinterlegt, ebenfalls 1 : 4; GraphHopper-Beispiele
-  verwenden Priorities von 0,1 bis 0,8; HERE nennt keine Gewichte. Weil die
+  unterlegt. **Standardwert 0,25**
+  (Priority 0,75, Widerstand +33 %), vom Nutzer festgelegt, keine Ableitung aus
+  Anbieterangaben. Zum Vergleich: PTV xServer hinterlegt für „Preferred Routes“
+  −75 % Segmentkosten (entspricht etwa Einfluss 0,75); HERE nennt keine
+  Gewichte. Im Fenster kommt das Wort „Priority“ nicht vor; dort steht, um
+  wie viel Prozent der Widerstand steigt. Weil die
   tatsächliche Berücksichtigung vom Navigationsanbieter abhängt (Dissertation,
   Kap. zu Positivnetzen), steht im Fenster ein Hinweis; Verlagerungswirkungen
   sollen begleitend evaluiert werden. Das Backend nutzt `127.0.0.1` statt
@@ -418,12 +438,16 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
 - **Reiter „Anleitung“ (statisches HTML in `index.html`)**: nennt
   Fahrzeugmaße, Restriktionen und Sensibilitätsregel des Routinggraphen. Ändern
   sich `truck_40t.json` oder der Netzbau (`netz_bauen.py`), muss der Text mit.
-  Auch der Abschnitt „Was für Daten werden in dem Tool verwendet?“ nennt
+  Auch der Abschnitt „Datengrundlage“ nennt
   die Datenstände (OSM, SEVAS, ALKIS, CLC5) und ist bei jedem neuen Netzstand
   (`manifest.json` des Netzbaus) zu aktualisieren. Der Text enthält die
   Quellenangaben zur Methodik (Kuchhäuser 2026) und zur Einstufung der
   Zentralitäten (Thiemermann 2024); ein Word-Export des Textes ist nicht Teil
-  des Repos.
+  des Repos. Am unteren
+  Panelrand stehen, immer sichtbar, unter der Überschrift „Hinweise“ die Projektangaben
+  (`#anleitung-projekt`: Haftungshinweis, Dissertation, Projekt DiVerSity, Fördergeber).
+  Sie ersetzen den früheren ⓘ-Knopf mit Popup. Noch offen: Link zur
+  Dissertation (Universitätsbibliothek).
 - **Ergebnisnetze-Reihenfolge per ▲/▼ (`moveErgebnis()` in `app.js`)**:
   ändert nur die Position in `state.ergebnisse`, keine anderen
   Eigenschaften. Wirkt sich direkt auf die Zeichenreihenfolge auf der Karte

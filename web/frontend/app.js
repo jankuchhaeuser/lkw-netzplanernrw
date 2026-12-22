@@ -190,6 +190,7 @@ const map = new maplibregl.Map({
   style: "https://tiles.openfreemap.org/styles/liberty",
   center: [7.46, 51.51], // Raum Dortmund, NRW
   zoom: 8,
+  attributionControl: { compact: false, customAttribution: '<a href="https://maplibre.org/" target="_blank">MapLibre</a>' }, // bleibt aufgeklappt
 });
 map.addControl(new maplibregl.NavigationControl(), "top-left");
 
@@ -337,6 +338,7 @@ function renderLists() {
   aktualisiereAufwand();
   document.getElementById("zentralitaeten-count").textContent = state.zentralitaeten.length;
   document.getElementById("anbindungspunkte-count").textContent = state.anbindungspunkte.length;
+  document.getElementById("schritt-1-info").textContent = `${state.zentralitaeten.length} · ${state.anbindungspunkte.length}`;
 
   const zList = document.getElementById("zentralitaeten-list");
   zList.innerHTML = "";
@@ -379,6 +381,8 @@ function pointActionButtons(kind, point, index) {
 function renderNetzanpassungList() {
   const list = document.getElementById("netzanpassung-list");
   list.innerHTML = "";
+  const anzahl = state.netzanpassungRegeln.length;
+  document.getElementById("schritt-3-info").textContent = anzahl ? `${anzahl} Regel${anzahl === 1 ? "" : "n"}` : "optional";
   state.netzanpassungRegeln.forEach((regel, i) => {
     const li = document.createElement("li");
     const aktionLabel = NETZANPASSUNG_AKTION_LABELS[regel.aktion] || regel.aktion;
@@ -489,6 +493,7 @@ function addOsmIdToNetzanpassungField(osmId) {
     current.push(String(osmId));
   }
   input.value = current.join(", ");
+  oeffneSchritt(3); // das Feld soll nach dem Klick in die Karte sichtbar sein
 }
 
 let osmNetzFetchToken = 0;
@@ -1035,7 +1040,12 @@ function updateAlkisDebounced() {
   clearTimeout(alkisDebounceTimer);
   alkisDebounceTimer = setTimeout(updateAlkis, 300);
 }
-document.getElementById("alkis-toggle").addEventListener("change", updateAlkis);
+// Beim Einschalten ist die Legende gleich aufgeklappt (nicht bei jedem
+// Verschieben der Karte, sonst liesse sie sich nicht zuklappen).
+document.getElementById("alkis-toggle").addEventListener("change", (ev) => {
+  if (ev.target.checked) document.getElementById("alkis-legende").open = true;
+  updateAlkis();
+});
 map.on("moveend", updateAlkisDebounced);
 
 // Vorschau der rohen Verflechtungsmatrix als Luftlinien vor der Umlegung,
@@ -1128,7 +1138,10 @@ fetch("/api/config")
   .then((r) => r.json())
   .then((cfg) => {
     state.config = cfg;
-    document.getElementById("saq-select").innerHTML = cfg.saq_options.map((o) => `<option value="${o}">${o}</option>`).join("");
+    const saqSelect = document.getElementById("saq-select");
+    const gewaehlt = saqSelect.value;
+    saqSelect.innerHTML = cfg.saq_options.map((o) => `<option value="${o}">${o}</option>`).join("");
+    if (cfg.saq_options.includes(gewaehlt)) saqSelect.value = gewaehlt;
     populateNetzanpassungAktionSelect();
   })
   .catch(() => {
@@ -1145,6 +1158,15 @@ function setStatus(text, kind) {
 // statt in eigenen Browser-Fenstern -- "Hauptfenster" im Sinne des
 // Nutzerwunschs ist eine von drei Ansichten an derselben Stelle, umschaltbar
 // per Nav-Leiste (analog zum bestehenden Absolut/Relativ-Toggle-Muster).
+// --- Schritte der Hauptseite (Akkordeon, immer nur einer offen) --------------
+function oeffneSchritt(nr) {
+  document.getElementById(`schritt-${nr}`).open = true;
+}
+document.querySelectorAll("[data-weiter]").forEach((b) =>
+  b.addEventListener("click", () => oeffneSchritt(b.dataset.weiter)));
+document.getElementById("zur-auswertung-btn").addEventListener("click", () =>
+  document.getElementById("nav-auswertung-btn").click());
+
 const ANSICHTEN = ["bedienung", "auswertung", "export", "anleitung"];
 let ansichtAktuell = "bedienung";
 
@@ -1346,6 +1368,11 @@ document.getElementById("punkte-gpkg-export-btn").addEventListener("click", () =
 // und weniger ueberraschend als ein stilles Verwerfen des bisherigen Stands;
 // nicht mehr benoetigte alte Punkte koennen einzeln ueber die Listen entfernt
 // werden.
+// Buttons statt der Dateifelder des Browsers: der Klick oeffnet direkt den Dateidialog.
+document.querySelectorAll("[data-datei]").forEach((btn) => {
+  btn.addEventListener("click", () => document.getElementById(btn.dataset.datei).click());
+});
+
 document.getElementById("punkte-gpkg-import-input").addEventListener("change", (ev) => {
   const hint = document.getElementById("punkte-gpkg-import-hint");
   const datei = ev.target.files[0];
@@ -1359,6 +1386,7 @@ document.getElementById("punkte-gpkg-import-input").addEventListener("change", (
       if (!ok) throw new Error(data.detail || "Unbekannter Fehler.");
       data.zentralitaeten.forEach((p) => addPoint("zentralitaet", p.name, p.hierarchiestufe, p.lon, p.lat));
       data.anbindungspunkte.forEach((p) => addPoint("anbindungspunkt", p.name, p.strassenklasse, p.lon, p.lat));
+      zoomeAufPunkte([...data.zentralitaeten, ...data.anbindungspunkte]);
       hint.textContent = `${data.zentralitaeten.length} Innergemeindliche Zentralität(en) und ${data.anbindungspunkte.length} Anbindungspunkt(e) importiert.`;
     })
     .catch((err) => {
@@ -1367,6 +1395,45 @@ document.getElementById("punkte-gpkg-import-input").addEventListener("change", (
     .finally(() => {
       ev.target.value = "";
     });
+});
+
+function zoomeAufPunkte(punkte) {
+  if (!punkte.length) return;
+  const grenzen = new maplibregl.LngLatBounds();
+  punkte.forEach((p) => grenzen.extend([p.lon, p.lat]));
+  // rechts Platz fuer den Kasten "Kartenebenen"
+  map.fitBounds(grenzen, { padding: { top: 60, bottom: 60, left: 60, right: 260 }, maxZoom: 14 });
+}
+
+// Beispieldatensatz: dieselbe GeoPackage-Datei und derselbe Import wie oben.
+// Bereits vorhandene Punkte (gleicher Name) werden nicht doppelt angelegt.
+document.getElementById("beispiel-btn").addEventListener("click", async (ev) => {
+  const hint = document.getElementById("beispiel-hint");
+  const btn = ev.currentTarget;
+  btn.disabled = true;
+  hint.textContent = "Lade Beispieldatensatz...";
+  try {
+    const quelle = await fetch("beispieldaten/wuppertal.gpkg");
+    if (!quelle.ok) throw new Error("Beispieldatensatz nicht gefunden.");
+    const formData = new FormData();
+    formData.append("datei", await quelle.blob(), "wuppertal.gpkg");
+    const response = await fetch("/api/import/punkte", { method: "POST", body: formData });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || "Unbekannter Fehler.");
+    const neu = (liste, punkte) => punkte.filter((p) => !liste.some((q) => q.name === p.name));
+    const zentralitaeten = neu(state.zentralitaeten, data.zentralitaeten);
+    const anbindungspunkte = neu(state.anbindungspunkte, data.anbindungspunkte);
+    zentralitaeten.forEach((p) => addPoint("zentralitaet", p.name, p.hierarchiestufe, p.lon, p.lat));
+    anbindungspunkte.forEach((p) => addPoint("anbindungspunkt", p.name, p.strassenklasse, p.lon, p.lat));
+    zoomeAufPunkte([...data.zentralitaeten, ...data.anbindungspunkte]);
+    hint.textContent = zentralitaeten.length + anbindungspunkte.length
+      ? `${zentralitaeten.length} Zentralität(en) und ${anbindungspunkte.length} Anbindungspunkt(e) geladen.`
+      : "Der Beispieldatensatz ist bereits geladen.";
+  } catch (err) {
+    hint.textContent = String(err.message || err);
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 // Momentaufnahme wie Segmentierung/Auswertung (siehe dortige Kommentare): exportiert
@@ -1424,6 +1491,33 @@ function setupAuswertungBox({
   const ansichtTabelleBtn = document.getElementById(ansichtTabelleId);
   const ansichtDiagrammBtn = document.getElementById(ansichtDiagrammId);
 
+  // Die Auswertung ist eine Momentaufnahme. Weicht die Auswahl davon ab, steht
+  // ein Hinweis mit den Netzen da, auf denen die angezeigten Zahlen beruhen.
+  let basis = []; // { id, label } der Netze beim Klick
+  const veraltet = document.createElement("p");
+  veraltet.className = "auswertung-veraltet";
+  veraltet.hidden = true;
+  hint.after(veraltet);
+
+  function auswahlSchluessel(liste) {
+    return liste.map((e) => e.id).sort((a, b) => a - b).join(",");
+  }
+
+  function pruefeAktualitaet() {
+    const auswahl = state.ergebnisse.filter((e) => auswertungAuswahl.has(e.id));
+    veraltet.hidden = !aktiv || auswahlSchluessel(auswahl) === auswahlSchluessel(basis);
+    if (veraltet.hidden) return;
+    veraltet.innerHTML =
+      `Die ausgewählten Netze haben sich geändert. Die Auswertung basiert aktuell auf: ` +
+      `<strong>${escapeHtml(basis.map((e) => e.label).join(", "))}</strong>. ` +
+      `<button type="button" class="link">Neu auswerten</button>`;
+    veraltet.querySelector("button").onclick = () => {
+      aktiv = false;
+      btn.click();
+    };
+  }
+  auswertungBoxRefreshers.push(pruefeAktualitaet);
+
   function hatDaten(headers, rows) {
     return Boolean(rows) && rows.length > 0 && headers.length > 1;
   }
@@ -1455,6 +1549,7 @@ function setupAuswertungBox({
 
   function render() {
     btn.textContent = aktiv ? inaktivLabel : aktivLabel;
+    pruefeAktualitaet();
     modusAbsolutBtn.classList.toggle("modus-aktiv", modus === "absolut");
     modusRelativBtn.classList.toggle("modus-aktiv", modus === "relativ");
     ansichtTabelleBtn.classList.toggle("modus-aktiv", ansicht === "tabelle");
@@ -1505,6 +1600,7 @@ function setupAuswertungBox({
         return a.localeCompare(b);
       });
     aktiv = true;
+    basis = ausgewaehlteErgebnisse.map((e) => ({ id: e.id, label: e.label }));
     ergebnis = null;
     hint.textContent = "Berechne...";
     render();
@@ -1566,6 +1662,47 @@ function setupAuswertungBox({
   });
 }
 
+// --- Faerbung und Legende der Ergebnisnetze ---------------------------------
+// Ein Blau von dunkel nach hell: die Verbindungsstufen sind geordnet.
+const VFS_FARBEN = { I: "#0d366b", II: "#1c5cab", III: "#3987e5", IV: "#6da7ec" };
+let farbModusWahl = null; // null = automatisch
+
+// Automatisch: ein sichtbares Netz nach Stufe, mehrere nach Netz (sonst waeren
+// die Laeufe nicht unterscheidbar).
+function farbModus() {
+  return farbModusWahl || (state.ergebnisse.filter((e) => e.visible).length > 1 ? "netz" : "vfs");
+}
+
+function ergebnisLinienFarbe(modus) {
+  return modus === "vfs"
+    ? ["match", ["get", "vfs"], ...Object.entries(VFS_FARBEN).flat(), NETZZUSTAND_FARBE_FALLBACK]
+    : ["coalesce", ["get", "__farbe"], NETZZUSTAND_FARBE_FALLBACK];
+}
+
+function renderNetzLegende() {
+  const sichtbar = state.ergebnisse.filter((e) => e.visible);
+  const box = document.getElementById("netz-legende");
+  box.hidden = sichtbar.length === 0;
+  const modus = farbModus();
+  box.querySelectorAll("[data-farbmodus]").forEach((b) => b.classList.toggle("modus-aktiv", b.dataset.farbmodus === modus));
+  document.getElementById("ergebnisse-list").classList.toggle("ohne-farbpunkt", modus === "vfs");
+  const vorhanden = new Set(sichtbar.flatMap((e) => e.geojson.features.map((f) => f.properties.vfs)));
+  const zeile = (farbe, hoehe, text) =>
+    `<div class="netz-legende-zeile"><span class="netz-legende-linie" style="height:${hoehe}px;background:${farbe}"></span>${escapeHtml(text)}</div>`;
+  let html = Object.keys(VFS_FARBEN)
+    .filter((vfs) => vorhanden.has(vfs))
+    .map((vfs) => zeile(modus === "vfs" ? VFS_FARBEN[vfs] : "#555", Math.max(1, VFS_LINE_WIDTH_PX[vfs]), `VFS ${vfs}`))
+    .join("");
+  if (modus === "netz") html += `<hr />` + sichtbar.map((e) => zeile(e.farbe, 4, e.label)).join("");
+  document.getElementById("netz-legende-eintraege").innerHTML = html;
+}
+
+document.querySelectorAll("[data-farbmodus]").forEach((b) =>
+  b.addEventListener("click", () => {
+    farbModusWahl = b.dataset.farbmodus;
+    updateErgebnisLayer();
+  }));
+
 function ensureResultLayer() {
   if (map.getLayer(RESULT_LAYER_ID)) return;
   map.addSource(RESULT_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
@@ -1575,7 +1712,7 @@ function ensureResultLayer() {
     source: RESULT_SOURCE_ID,
     layout: { "line-join": "round", "line-cap": "round" },
     paint: {
-      "line-color": ["coalesce", ["get", "__farbe"], NETZZUSTAND_FARBE_FALLBACK],
+      "line-color": ergebnisLinienFarbe(farbModus()),
       "line-width": ["match", ["get", "vfs"], "I", VFS_LINE_WIDTH_PX.I, "II", VFS_LINE_WIDTH_PX.II, "III", VFS_LINE_WIDTH_PX.III, "IV", VFS_LINE_WIDTH_PX.IV, 1.0],
     },
   });
@@ -1590,6 +1727,8 @@ function updateErgebnisLayer() {
       .flatMap((e) => e.geojson.features.map((f) => ({ ...f, properties: { ...f.properties, __farbe: e.farbe } }))),
   };
   map.getSource(RESULT_SOURCE_ID).setData(merged);
+  map.setPaintProperty(RESULT_LAYER_ID, "line-color", ergebnisLinienFarbe(farbModus()));
+  renderNetzLegende();
 }
 
 let ergebnisIdCounter = 0;
@@ -1633,6 +1772,7 @@ function addErgebnis(geojson, label, netzzustandKey) {
   const id = ++ergebnisIdCounter;
   state.ergebnisse.push({ id, label, geojson, visible: true, netzzustandKey, farbe });
   auswertungAuswahl.add(id);
+  oeffneSchritt(4);
   renderErgebnisListe();
   renderAuswertungAuswahlListe();
   renderSegmentierungQuelleOptions();
@@ -1685,6 +1825,7 @@ function renderAuswertungAuswahlListe() {
     checkbox.onchange = () => {
       if (checkbox.checked) auswertungAuswahl.add(e.id);
       else auswertungAuswahl.delete(e.id);
+      auswertungBoxRefreshers.forEach((fn) => fn());
     };
     label.appendChild(checkbox);
     const swatch = document.createElement("span");
@@ -1775,6 +1916,7 @@ function renderErgebnisListe() {
     };
     label.appendChild(checkbox);
     const swatch = document.createElement("span");
+    swatch.className = "farbpunkt";
     swatch.style.display = "inline-block";
     swatch.style.width = "10px";
     swatch.style.height = "10px";
@@ -1928,7 +2070,7 @@ function showSegmentierungPopup(lngLat, p) {
   const zeilen = [
     `<strong>OSM-Way-ID ${escapeHtml(p.osm_id)}</strong>`,
     `Netzzustand: ${escapeHtml(p.netzzustand)}`,
-    `Dominante VFS: ${escapeHtml(p.vfs || "-")}`,
+    `Höchste VFS-Stufe: ${escapeHtml(p.vfs || "-")}`,
     `Verbindungen: ${p.anzahl_verbindungen} (VFS I:${p.anzahl_vfs_i} II:${p.anzahl_vfs_ii} III:${p.anzahl_vfs_iii} IV:${p.anzahl_vfs_iv})`,
     `Quell-/Ziel:${p.anzahl_quell_ziel} Binnen:${p.anzahl_binnen} Durchgang:${p.anzahl_durchgang}`,
     `Angebaut/sensibel: ${escapeHtml(p.angebaut_sensibel)}`,
@@ -2181,11 +2323,6 @@ document.getElementById("berechnen-btn").addEventListener("click", async () => {
     document.getElementById("berechnen-btn").disabled = false;
     fortschrittEl.style.display = "none";
   }
-});
-
-document.getElementById("quellenangabe-btn").addEventListener("click", () => {
-  const popup = document.getElementById("quellenangabe-popup");
-  popup.style.display = popup.style.display === "none" ? "" : "none";
 });
 
 renderLists();

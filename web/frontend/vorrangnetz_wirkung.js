@@ -1,4 +1,4 @@
-// Wirkung auf die Navigation (experimentell) -- Tab "2 · Wirkung" im
+// Wirkung auf die Navigation (experimentell) -- Schritt "2 Wirkung" im
 // Vorrangnetz-Fenster, siehe WEB_SPEC.md.
 //
 // Die Relationen des Ergebnisnetzes (Eingangsmatrix) werden im Backend zweimal
@@ -7,14 +7,15 @@
 // der Relationen je Kante. Greift auf Globals aus vorrangnetz.js zu (map,
 // kandidaten, extras, relationen, aktiverTab, fehler, FARBEN, ...).
 
-const EINFLUSS_EMPFEHLUNG = 0.75; // = Priority 0,25 fuer das uebrige Netz (siehe Begruendung in vorrangnetz.html)
+const EINFLUSS_STANDARD = 0.25; // = Widerstand +33 % auf dem uebrigen Netz (siehe Erlaeuterung in vorrangnetz.html)
 const WIRKUNG_MIN_PRIORITY = 0.05; // wie im Backend
 const WIRKUNG_FARBEN_PLUS = ["#fcae91", "#fb6a4a", "#de2d26", "#a50f15"]; // Zunahme: hell -> dunkel
 const WIRKUNG_FARBEN_MINUS = ["#9ecae1", "#4292c6", "#2171b5", "#08306b"]; // Abnahme: hell -> dunkel
 const WIRKUNG_FARBE_GLEICH = "#9e9e9e";
 const WIRKUNG_BREITE = [3, 4, 5.5, 7, 9]; // nach |Klasse| 0..4
+const WIRKUNG_FARBE_NETZ = "#bdbdbd"; // uebriges OSM-Netz ohne Fahrten
 const TAB1_LAYER = ["restriktionen-linien", "osmnetz-linien", "osmnetz-treffer", "kandidaten-linien", "kandidaten-treffer"];
-const TAB2_LAYER = ["wirkung-halo", "wirkung-linien", "wirkung-treffer"];
+const TAB2_LAYER = ["wirkung-netz-linien", "wirkung-halo", "wirkung-linien", "wirkung-treffer"];
 
 let wirkungErgebnis = null; // letzte Antwort des Backends
 let wirkungStand = null; // Vorrangnetz + Einfluss zum Zeitpunkt der Berechnung (Signatur)
@@ -40,9 +41,9 @@ function wirkungSignatur() {
 }
 
 function einflussText(s) {
-  if (s === 0) return "Kein Einfluss: Priority 1,00 für alle Straßen, die Routen entsprechen dem Nullfall.";
+  if (s === 0) return "Kein Einfluss: Der Widerstand bleibt auf allen Straßen unverändert, die Routen entsprechen dem Nullfall.";
   const p = Math.max(WIRKUNG_MIN_PRIORITY, 1 - s);
-  return `Priority der übrigen Straßen: ${zahlDe(p, 2)} (Widerstand × ${zahlDe(1 / p, 1)}), Vorrangnetz unverändert.`;
+  return `Der Widerstand auf Straßen, die nicht zur Vorrangroute gehören, wird um ${zahlDe((1 / p - 1) * 100, 0)} % erhöht. Die Vorrangroute bleibt unverändert.`;
 }
 
 function zeigeEinfluss() {
@@ -63,7 +64,7 @@ function wirkungAktualisiert() {
     else if (relationen.length === 0) {
       grund = "Für dieses Ergebnisnetz liegt keine Eingangsmatrix vor. Bitte die Hauptseite neu laden und dort bei dem Ergebnisnetz erneut auf „★ Vorrangnetz ableiten“ klicken.";
     } else if (anzahlVorrang === 0) {
-      grund = "Das Vorrangnetz enthält keine Segmente. In Reiter 1 Kriterien lockern oder Segmente aufnehmen.";
+      grund = "Das Vorrangnetz enthält keine Segmente. In Schritt 1 Kriterien lockern oder Segmente aufnehmen.";
     }
   }
   document.getElementById("wirkung-btn").disabled = !wirkungLaeuft && grund !== "";
@@ -75,9 +76,11 @@ function wirkungAktualisiert() {
 
 function waehleTab(name) {
   aktiverTab = name;
-  document.getElementById("tab-vorrang").hidden = name !== "vorrang";
-  document.getElementById("tab-wirkung").hidden = name !== "wirkung";
-  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("aktiv", b.dataset.tab === name));
+  // Kartenebenen und Legende passen sich dem geoeffneten Schritt an
+  document.getElementById("ebenen").hidden = name !== "vorrang";
+  document.getElementById("vorrang-legende").hidden = name !== "vorrang";
+  document.getElementById("wirkung-legende").hidden = name !== "wirkung" || !wirkungErgebnis;
+  document.getElementById("karten-legende").hidden = name === "wirkung" && !wirkungErgebnis;
   const sicht = (ids, an) =>
     ids.forEach((id) => map.getLayer(id) && map.setLayoutProperty(id, "visibility", an ? "visible" : "none"));
   sicht(TAB1_LAYER, name === "vorrang");
@@ -88,7 +91,40 @@ function waehleTab(name) {
     ladeOsmNetz();
   } else {
     wirkungAktualisiert();
+    ladeWirkungNetz();
   }
+}
+
+// --- Uebriges OSM-Netz (Hintergrund) ----------------------------------------
+let wirkungNetzAnfrage = 0;
+let wirkungNetzTimer = null;
+
+function ladeWirkungNetz() {
+  const quelle = map.getSource("wirkung-netz");
+  if (!quelle || aktiverTab !== "wirkung") return;
+  const hinweis = document.getElementById("wirkung-netz-hinweis");
+  const nr = ++wirkungNetzAnfrage; // verwirft auch noch laufende Anfragen
+  if (map.getZoom() < OSM_NETZ_MIN_ZOOM) {
+    quelle.setData({ type: "FeatureCollection", features: [] });
+    hinweis.textContent = `Übriges Straßennetz: erst ab Zoomstufe ${OSM_NETZ_MIN_ZOOM} sichtbar.`;
+    return;
+  }
+  const b = map.getBounds();
+  const nurHvs = map.getZoom() < OSM_NETZ_ALLE_ZOOM;
+  const params = new URLSearchParams({
+    min_lon: b.getWest(), min_lat: b.getSouth(), max_lon: b.getEast(), max_lat: b.getNorth(),
+    nur_hvs: nurHvs, mit_restriktionen: true,
+  });
+  fetch(`/api/vorrangnetz/osm_netz?${params}`)
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`Fehler ${r.status}`))))
+    .then((geojson) => {
+      if (nr !== wirkungNetzAnfrage) return; // veraltete Antwort
+      quelle.setData(geojson);
+      if (geojson.truncated) hinweis.textContent = "Übriges Straßennetz nur teilweise dargestellt, bitte weiter hineinzoomen.";
+      else if (nurHvs) hinweis.textContent = `Übriges Straßennetz: nur Hauptverkehrsstraßen, ab höherer Zoomstufe alle Straßen.`;
+      else hinweis.textContent = "";
+    })
+    .catch((err) => (hinweis.textContent = String(err.message || err)));
 }
 
 // --- Klassen und Darstellung ----------------------------------------------
@@ -147,6 +183,18 @@ function zeigeWirkung(ergebnis) {
     `<tr><td>Anteil Vorrangnetz an der Fahrleistung</td><td>${zahlDe(k.vorrang_anteil_nullfall_pct, 1)} %</td><td>${zahlDe(k.vorrang_anteil_vorrang_pct, 1)} %</td><td>${vorzeichen(anteilDiff)} Pp</td></tr>` +
     `</table>` +
     `<div class="hint" style="margin:6px 0 0">Größter Zeitzuschlag einer Relation: ${vorzeichen(k.max_zeitzuschlag_pct, 0)} %</div>`;
+  const v = ergebnis.verlagerung;
+  const zeile = (titel, [vorher, nachher]) =>
+    `<tr><td>${titel}</td><td>${zahlDe(vorher, 1)} km</td><td>${zahlDe(nachher, 1)} km</td><td>${vorzeichen(nachher - vorher)} km</td></tr>`;
+  html +=
+    `<div style="margin-top:10px"><strong>Verlagerung im gesamten OSM-Straßennetz</strong></div>` +
+    `<table class="kennzahlen"><tr><th>Fahrleistung auf</th><th>Nullfall</th><th>mit Vorrang</th><th>Änderung</th></tr>` +
+    zeile("Vorrangnetz", v.fahrleistung_vorrang_km) +
+    zeile("übrigen Straßen", v.fahrleistung_uebrige_km) +
+    zeile("sensiblen Straßen (alle)", v.fahrleistung_sensibel_km) +
+    `</table>` +
+    `<div class="hint" style="margin:6px 0 0">Mehr Relationen auf ${zahlDe(v.laenge_mehr_km, 1)} km Straße, davon ` +
+    `${zahlDe(v.laenge_mehr_ausserhalb_km, 1)} km außerhalb des Vorrangnetzes. Weniger Relationen auf ${zahlDe(v.laenge_weniger_km, 1)} km.</div>`;
   if (k.fehlgeschlagen) {
     html += `<div class="hint" style="margin:4px 0 0">${zahlDe(k.fehlgeschlagen)} Relationen ohne Route (nicht berücksichtigt).</div>`;
   }
@@ -161,12 +209,14 @@ function zeigeWirkung(ergebnis) {
     (kl) => `<div><span class="stufe" style="background:${klassenFarbe(kl)}"></span>${klassenLabel(kl, q, maxDiff)}</div>`
   );
   const legende = document.getElementById("wirkung-legende");
-  legende.hidden = false;
+  legende.hidden = aktiverTab !== "wirkung";
+  document.getElementById("karten-legende").hidden = false;
   legende.innerHTML =
     `<strong>Relationen je Kante gegenüber dem Nullfall</strong>` +
     (reihenfolge.some((kl) => kl > 0) ? "" : `<div class="hint" style="margin:4px 0">Keine Kante nimmt mehr Relationen auf.</div>`) +
     zeilen.join("") +
-    `<div><span class="stufe" style="background:${FARBEN.vorrang};opacity:.35"></span>Vorrangnetz (Unterlegung)</div>`;
+    `<div><span class="stufe" style="background:${FARBEN.vorrang};opacity:.35"></span>Vorrangnetz (Unterlegung)</div>` +
+    `<div><span class="stufe" style="background:${WIRKUNG_FARBE_NETZ}"></span>übriges Straßennetz ohne Fahrten</div>`;
 }
 
 // --- Berechnung ---------------------------------------------------------------
@@ -246,6 +296,22 @@ async function berechneWirkung() {
 map.on("load", () => {
   const leer = { type: "FeatureCollection", features: [] };
   map.addSource("wirkung", { type: "geojson", data: leer });
+  // zuunterst: das uebrige OSM-Netz; befahrene Ways liegen farbig darueber
+  map.addSource("wirkung-netz", { type: "geojson", data: leer });
+  map.addLayer({
+    id: "wirkung-netz-linien",
+    type: "line",
+    source: "wirkung-netz",
+    layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
+    paint: {
+      "line-color": WIRKUNG_FARBE_NETZ,
+      "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.5, 14, 3],
+    },
+  });
+  map.on("moveend", () => {
+    clearTimeout(wirkungNetzTimer);
+    wirkungNetzTimer = setTimeout(ladeWirkungNetz, 300);
+  });
   // Unterlegung: das Vorrangnetz (Quelle "kandidaten" aus vorrangnetz.js)
   map.addLayer({
     id: "wirkung-halo",
@@ -292,22 +358,29 @@ map.on("load", () => {
   map.on("mouseenter", "wirkung-treffer", () => (map.getCanvas().style.cursor = "pointer"));
   map.on("mouseleave", "wirkung-treffer", () => (map.getCanvas().style.cursor = ""));
 
-  waehleTab(aktiverTab);
+  waehleTab(document.getElementById("schritt-wirkung").open ? "wirkung" : "vorrang");
 });
 
 // --- Bedienelemente -------------------------------------------------------------
-document.querySelectorAll(".tab").forEach((b) => (b.onclick = () => waehleTab(b.dataset.tab)));
+// Schritt "Wirkung" offen = Wirkungskarte, sonst Vorrangnetz-Karte
+document.querySelectorAll(".schritt").forEach((d) =>
+  d.addEventListener("toggle", () => {
+    const name = document.getElementById("schritt-wirkung").open ? "wirkung" : "vorrang";
+    if (name !== aktiverTab && map.getLayer("wirkung-linien")) waehleTab(name);
+  }));
+document.querySelectorAll("[data-weiter]").forEach((b) =>
+  b.addEventListener("click", () => (document.getElementById(b.dataset.weiter).open = true)));
 document.getElementById("einfluss").addEventListener("input", () => {
   zeigeEinfluss();
   wirkungAktualisiert();
 });
-document.getElementById("einfluss-empfehlung").onclick = () => {
-  document.getElementById("einfluss").value = EINFLUSS_EMPFEHLUNG;
+document.getElementById("einfluss-standard").onclick = () => {
+  document.getElementById("einfluss").value = EINFLUSS_STANDARD;
   zeigeEinfluss();
   wirkungAktualisiert();
 };
 document.getElementById("wirkung-btn").onclick = berechneWirkung;
-document.getElementById("einfluss-empfehlung-wert").textContent = zahlDe(EINFLUSS_EMPFEHLUNG, 2);
-document.getElementById("einfluss").value = EINFLUSS_EMPFEHLUNG;
+document.getElementById("einfluss-standard-wert").textContent = zahlDe(EINFLUSS_STANDARD, 2);
+document.getElementById("einfluss").value = EINFLUSS_STANDARD;
 zeigeEinfluss();
 wirkungAktualisiert();

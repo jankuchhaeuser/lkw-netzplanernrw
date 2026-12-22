@@ -1325,13 +1325,20 @@ def vorrangnetz_restriktionen(min_lon: float, min_lat: float, max_lon: float, ma
 
 
 @app.get("/api/vorrangnetz/osm_netz")
-def vorrangnetz_osm_netz(min_lon: float, min_lat: float, max_lon: float, max_lat: float, nur_hvs: bool = False):
+def vorrangnetz_osm_netz(min_lon: float, min_lat: float, max_lon: float, max_lat: float, nur_hvs: bool = False,
+                        mit_restriktionen: bool = False):
     """Alle restriktionsfreien OSM-Ways im Kartenausschnitt -- zur Auswahl
     ausserhalb des Ergebnisnetzes. Mit nur_hvs=true nur Hauptverkehrsstrassen
-    (fuer kleine Zoomstufen, damit die Antwort handhabbar bleibt)."""
+    (fuer kleine Zoomstufen, damit die Antwort handhabbar bleibt). Mit
+    mit_restriktionen=true auch die Ways mit Restriktion (Hintergrundnetz im
+    Reiter Wirkung)."""
     _way_gdf_pruefen()
+    maske = None if mit_restriktionen else _way_gdf["restriktionsfrei"]
+    if nur_hvs:
+        maske = _way_gdf["hvs"] if maske is None else maske & _way_gdf["hvs"]
+    # ohne Filter den vorhandenen Raumindex nutzen statt eine Kopie neu zu indizieren
     subset, truncated = _ways_im_ausschnitt(
-        _way_gdf[_way_gdf["restriktionsfrei"] & (_way_gdf["hvs"] if nur_hvs else True)],
+        _way_gdf if maske is None else _way_gdf[maske],
         min_lon, min_lat, max_lon, max_lat,
         VORRANG_OSM_NETZ_HVS_MAX_FEATURES if nur_hvs else VORRANG_OSM_NETZ_MAX_FEATURES)
     geojson = {
@@ -1640,6 +1647,7 @@ def vorrangnetz_wirkung(req: WirkungRequest):
 
         # Auswertung ----------------------------------------------------------
         n0, n1 = Counter(), Counter()
+        meter0, meter1 = Counter(), Counter()  # je Way gefahrene Strecke ueber alle Relationen
         km0 = km1 = zeit0 = zeit1 = 0.0
         vorrang_km0 = vorrang_km1 = 0.0
         geaendert = ok = 0
@@ -1651,6 +1659,7 @@ def vorrangnetz_wirkung(req: WirkungRequest):
             km0 += r0["distanz_m"]; km1 += r1["distanz_m"]
             zeit0 += r0["zeit_s"]; zeit1 += r1["zeit_s"]
             n0.update(r0["ways"].keys()); n1.update(r1["ways"].keys())
+            meter0.update(r0["ways"]); meter1.update(r1["ways"])
             vorrang_km0 += sum(l for w, l in r0["ways"].items() if w in vorrang_menge)
             vorrang_km1 += sum(l for w, l in r1["ways"].items() if w in vorrang_menge)
             if set(r0["ways"]) != set(r1["ways"]):
@@ -1676,6 +1685,26 @@ def vorrangnetz_wirkung(req: WirkungRequest):
         def _pct(neu, alt):
             return round(100.0 * (neu / alt - 1.0), 1) if alt else 0.0
 
+        # Verlagerung im gesamten befahrenen OSM-Netz (nicht nur Ergebnisnetz)
+        sensibel = set(teil_gdf.index[~teil_gdf["unsensibel"]])
+
+        def _km(ways_menge=None, ausser=frozenset()):
+            return [round(sum(l for w, l in meter.items()
+                              if (ways_menge is None or w in ways_menge) and w not in ausser) / 1000.0, 1)
+                    for meter in (meter0, meter1)]
+
+        def _laenge_km(bedingung):
+            return round(sum(f["properties"]["len_m"] for f in features if bedingung(f["properties"])) / 1000.0, 1)
+
+        verlagerung = {
+            "fahrleistung_vorrang_km": _km(vorrang_menge),
+            "fahrleistung_uebrige_km": _km(ausser=vorrang_menge),
+            "fahrleistung_sensibel_km": _km(sensibel),
+            "laenge_mehr_km": _laenge_km(lambda p: p["diff"] > 0),
+            "laenge_mehr_ausserhalb_km": _laenge_km(lambda p: p["diff"] > 0 and not p["vorrang"]),
+            "laenge_weniger_km": _laenge_km(lambda p: p["diff"] < 0),
+        }
+
         ergebnis = {
             "type": "result",
             "einfluss": req.einfluss,
@@ -1696,6 +1725,7 @@ def vorrangnetz_wirkung(req: WirkungRequest):
                 "vorrang_anteil_vorrang_pct": round(100.0 * vorrang_km1 / km1, 1) if km1 else 0.0,
                 "relationen_gekuerzte_liste": gekappt,
             },
+            "verlagerung": verlagerung,
             "geojson": {"type": "FeatureCollection", "features": features},
         }
         yield json.dumps(ergebnis) + "\n"

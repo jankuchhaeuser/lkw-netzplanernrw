@@ -6,6 +6,7 @@ venv/
 .env
 osm_network.csv
 *.gpkg
+!web/frontend/beispieldaten/*.gpkg
 *.geojson
 .DS_Store
 way_attribute.csv

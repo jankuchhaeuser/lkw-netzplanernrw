@@ -9,7 +9,40 @@
 <style>
   html, body { margin: 0; height: 100%; font-family: sans-serif; font-size: 14px; }
   #app { display: flex; height: 100%; }
+  #map-wrap { flex: 1 1 auto; position: relative; display: flex; min-width: 0; }
   #map { flex: 1 1 auto; }
+  .karten-box { position: absolute; z-index: 10; background: #fff; border: 1px solid #ccc; border-radius: 4px;
+    padding: 4px 10px; font-size: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.15); }
+  #ebenen { top: 10px; right: 10px; width: 210px; }
+  #ebenen summary { cursor: pointer; padding: 4px 0; font-weight: 600; }
+  #ebenen label { display: block; margin: 4px 0; }
+  #ebenen .hint { margin: 0 0 4px 20px; font-size: 11px; }
+  #ebenen .hint:empty { display: none; }
+  #netz-legende { right: 10px; bottom: 34px; width: 190px; padding: 6px 10px; }
+  #netz-legende[hidden] { display: none; }
+  #netz-legende .modus-toggle { margin: 4px 0; }
+  #netz-legende .modus-toggle button { padding: 3px; border: 1px solid #ccc; cursor: pointer; }
+  .netz-legende-zeile { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+  .netz-legende-linie { display: inline-block; width: 28px; flex: none; border-radius: 3px; }
+  .schritt { border: 1px solid #ddd; border-radius: 4px; background: #fff; padding: 0 8px; margin-top: 8px; }
+  .schritt > summary { display: flex; align-items: center; gap: 8px; padding: 9px 0; cursor: pointer;
+    font-size: 13px; font-weight: 600; list-style: none; }
+  .schritt > summary::-webkit-details-marker { display: none; }
+  .schritt > summary::after { content: "▸"; color: #888; }
+  .schritt[open] > summary::after { content: "▾"; }
+  .schritt[open] { padding-bottom: 8px; }
+  .schritt-nr { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px;
+    border-radius: 50%; background: #ddd; font-size: 12px; flex: none; }
+  .schritt[open] .schritt-nr { background: #333; color: #fff; }
+  .schritt-info { margin-left: auto; font-weight: 400; font-size: 12px; color: #666; }
+  .schritt fieldset { margin: 0 0 4px; }
+  .schritt-weiter { width: 100%; padding: 6px; margin-top: 10px; cursor: pointer; }
+  .beispiel-zeile { margin: 6px 0 0; text-align: center; }
+  #beispiel-btn { border: none; background: none; padding: 0; font-size: 11px; color: #777;
+    text-decoration: underline; cursor: pointer; }
+  #beispiel-btn:hover { color: #000; }
+  #beispiel-hint:empty { display: none; }
+  ul.point-list.ohne-farbpunkt .farbpunkt { display: none !important; }
   #panel { width: 320px; flex: 0 0 auto; overflow-y: auto; padding: 12px; box-sizing: border-box;
            border-left: 1px solid #ccc; background: #fafafa; }
   #panel h2 { font-size: 15px; margin: 0 0 4px; }
@@ -37,6 +70,9 @@
   .auswertung-row table { border-collapse: collapse; min-width: 100%; font-size: 11px; }
   .auswertung-row th, .auswertung-row td { border: 1px solid #ddd; padding: 2px 4px; text-align: right; white-space: nowrap; }
   .auswertung-row th:first-child, .auswertung-row td:first-child { text-align: left; }
+  .auswertung-veraltet { color: #a15c00; font-size: 12px; margin: 6px 0 0; }
+  .auswertung-veraltet button.link { display: inline; width: auto; margin: 0; padding: 0; border: none; background: none;
+    color: #0b5cad; text-decoration: underline; font-size: inherit; cursor: pointer; }
   .modus-toggle { display: flex; gap: 4px; margin-top: 4px; }
   .modus-toggle button { flex: 1; width: auto; margin-top: 0; padding: 4px; font-size: 11px; background: #eee; }
   .modus-toggle button.modus-aktiv { background: #333; color: #fff; }
@@ -57,6 +93,12 @@
   #anleitung-ansicht dd { margin: 0; }
   #anleitung-ansicht table { border-collapse: collapse; width: 100%; }
   #anleitung-ansicht th, #anleitung-ansicht td { border: 1px solid #ddd; padding: 3px 5px; text-align: left; vertical-align: top; }
+  /* Projektangaben am unteren Panelrand; bei langem Inhalt folgen sie nach dem Text */
+  #panel { display: flex; flex-direction: column; }
+  #panel > * { flex: 0 0 auto; }
+  #panel > #anleitung-ansicht { flex: 1 0 auto; display: flex; flex-direction: column; }
+  #anleitung-projekt { margin-top: auto; padding-top: 24px; font-size: 12px; line-height: 1.45; }
+  #anleitung-projekt p:last-child { margin-bottom: 0; }
   #berechnen-btn { width: 100%; padding: 8px; margin-top: 12px; cursor: pointer; }
   #berechnen-aufwand { margin: 12px 0 0; }
   #berechnen-aufwand + #berechnen-btn { margin-top: 4px; }
@@ -66,20 +108,17 @@
   #ergebnisnetze-gpkg-btn { width: 100%; padding: 6px; margin-top: 6px; cursor: pointer; }
   .auswertung-row input[type="text"] { width: 100%; box-sizing: border-box; margin: 4px 0; padding: 4px; }
   #verflechtungsmatrix-btn { width: 100%; padding: 6px; margin-top: 8px; cursor: pointer; }
-  #status { margin-top: 10px; font-size: 12px; white-space: pre-wrap; }
+  #status { margin-top: 10px; font-size: 12px; white-space: pre-wrap; position: sticky; bottom: -12px;
+    background: #fafafa; }
+  #status:not(:empty) { padding: 6px 0; }
   #status.error { color: #b00; }
   #status.ok { color: #070; }
   .maplibregl-popup-content form { display: flex; flex-direction: column; gap: 6px; min-width: 180px; }
   .maplibregl-popup-content button { cursor: pointer; }
-  #quellenangabe-btn { position: fixed; right: 8px; bottom: 30px; z-index: 20; width: 22px; height: 22px;
-    border-radius: 50%; border: 1px solid #999; background: #fff; color: #555; font-size: 13px;
-    line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
-  #quellenangabe-popup { position: fixed; right: 8px; bottom: 58px; z-index: 20; max-width: 260px;
-    background: #fff; border: 1px solid #ccc; border-radius: 4px; padding: 8px 10px; font-size: 12px;
-    box-shadow: 0 2px 6px rgba(0,0,0,0.15); }
-  #quellenangabe-popup p { margin: 3px 0; }
-  #quellenangabe-popup .offen { color: #999; font-style: italic; }
-  #alkis-legende { position: fixed; left: 8px; bottom: 8px; z-index: 20; max-width: 260px;
+  /* beide Legenden unten links uebereinander, damit die aufgeklappte nichts verdeckt */
+  #legenden-links { position: fixed; left: 8px; bottom: 8px; z-index: 20; display: flex;
+    flex-direction: column-reverse; align-items: flex-start; gap: 6px; }
+  #alkis-legende { max-width: 260px;
     background: #fff; border: 1px solid #ccc; border-radius: 4px; padding: 4px 10px;
     font-size: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.15); }
   #alkis-legende summary { cursor: pointer; padding: 4px 0; font-weight: 600; }
@@ -87,7 +126,7 @@
   #alkis-legende .legende-eintrag { cursor: pointer; }
   #alkis-legende .legende-eintrag input { margin: 0; }
   #alkis-legende .alkis-legende-quelle { font-size: 10px; color: #888; margin: 4px 0 0; }
-  #osm-netz-legende { position: fixed; left: 8px; bottom: 90px; z-index: 20; max-width: 220px;
+  #osm-netz-legende { max-width: 220px;
     background: #fff; border: 1px solid #ccc; border-radius: 4px; padding: 4px 10px;
     font-size: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.15); }
   #osm-netz-legende summary { cursor: pointer; padding: 4px 0; font-weight: 600; }
@@ -108,7 +147,28 @@
 </head>
 <body>
 <div id="app">
-  <div id="map"></div>
+  <div id="map-wrap">
+    <div id="map"></div>
+    <details id="ebenen" class="karten-box" open>
+      <summary>Kartenebenen</summary>
+      <label><input type="checkbox" id="osm-netz-toggle" /> OSM-Netz und Way-IDs</label>
+      <p class="hint" id="osm-netz-hint"></p>
+      <label><input type="checkbox" id="sevas-toggle" /> SEVAS Lkw-Restriktionen</label>
+      <p class="hint" id="sevas-hint"></p>
+      <label><input type="checkbox" id="alkis-toggle" /> ALKIS tatsächliche Nutzung</label>
+      <p class="hint" id="alkis-hint"></p>
+      <label><input type="checkbox" id="vg250-gem-toggle" /> Gemeindegrenzen (VG250)</label>
+      <p class="hint" id="vg250-gem-hint"></p>
+    </details>
+    <div id="netz-legende" class="karten-box" hidden>
+      <strong>Ergebnisnetz</strong>
+      <div class="modus-toggle">
+        <button type="button" data-farbmodus="vfs">Farbe: Stufe</button>
+        <button type="button" data-farbmodus="netz">Farbe: Netz</button>
+      </div>
+      <div id="netz-legende-eintraege"></div>
+    </div>
+  </div>
   <div id="panel">
     <div class="panel-topbar">
       <h2>Lkw-NetzplanerNRW</h2>
@@ -126,9 +186,11 @@
     </div>
 
     <div id="bedienung-ansicht">
-      <p class="hint">Netzbildung für eine kleine Verflechtungsmatrix. Punkte auf der Karte anklicken, um sie zu erfassen.</p>
+      <p class="hint">Netzbildung für eine kleine Verflechtungsmatrix.</p>
 
-      <h3>Erfassungsmodus</h3>
+      <details class="schritt" name="schritt" id="schritt-1" open>
+        <summary><span class="schritt-nr">1</span> Quellen und Ziele erfassen <span class="schritt-info"><span id="schritt-1-info">0 · 0</span></span></summary>
+      <p class="hint">Punkte auf der Karte anklicken, um sie zu erfassen.</p>
       <div class="capture-mode">
         <label><input type="radio" name="capture-mode" value="zentralitaet" checked /> Innergemeindliche Zentralität</label>
         <label><input type="radio" name="capture-mode" value="anbindungspunkt" /> Anbindungspunkt</label>
@@ -144,34 +206,13 @@
         <ul class="point-list" id="anbindungspunkte-list"></ul>
       </details>
 
-      <fieldset>
-        <legend>OSM-Netz</legend>
-        <label><input type="checkbox" id="osm-netz-toggle" /> OSM-Netz und OSM-Way-IDs anzeigen</label>
-        <p class="hint" id="osm-netz-hint"></p>
-      </fieldset>
+      <button type="button" class="schritt-weiter" data-weiter="2">Weiter zur Berechnung</button>
+      <p class="beispiel-zeile"><button type="button" id="beispiel-btn">Beispieldatensatz laden (Wuppertal)</button></p>
+      <p class="hint" id="beispiel-hint"></p>
+      </details>
 
-      <fieldset>
-        <legend>Amtliche Referenzlayer (WFS)</legend>
-        <label><input type="checkbox" id="sevas-toggle" /> SEVAS Lkw-Restriktionen</label>
-        <p class="hint" id="sevas-hint"></p>
-        <label><input type="checkbox" id="alkis-toggle" /> ALKIS tatsächliche Nutzung</label>
-        <p class="hint" id="alkis-hint"></p>
-        <label><input type="checkbox" id="vg250-gem-toggle" /> Gemeindegrenzen (VG250)</label>
-        <p class="hint" id="vg250-gem-hint"></p>
-      </fieldset>
-
-      <fieldset>
-        <legend>Netzanpassung (optional)</legend>
-        <label>OSM-Way-IDs (kommagetrennt) <input type="text" id="netzanpassung-osm-ids" placeholder="z. B. 123456, 789012" /></label>
-        <label>Aktion
-          <select id="netzanpassung-aktion"></select>
-        </label>
-        <label>Wert <input type="number" id="netzanpassung-wert" step="any" disabled /></label>
-        <button type="button" id="netzanpassung-add-btn">Regel hinzufügen</button>
-        <ul class="point-list" id="netzanpassung-list"></ul>
-        <label>Bezeichnung <input type="text" id="netzanpassung-label" placeholder="optional" /></label>
-      </fieldset>
-
+      <details class="schritt" name="schritt" id="schritt-2">
+        <summary><span class="schritt-nr">2</span> Berechnen <span class="schritt-info"></span></summary>
       <fieldset>
         <legend>Berechnung</legend>
         <label><input type="radio" name="mode" value="nullfall" checked /> Nullfall</label>
@@ -193,19 +234,43 @@
       <div id="berechnen-fortschritt" style="display: none">
         <div id="berechnen-fortschritt-balken"></div>
       </div>
-      <div id="status"></div>
 
-      <h3>Ergebnisnetze (<span id="ergebnisse-count">0</span>)</h3>
+      </details>
+
+      <details class="schritt" name="schritt" id="schritt-3">
+        <summary><span class="schritt-nr">3</span> Netz anpassen <span class="schritt-info"><span id="schritt-3-info">optional</span></span></summary>
+      <fieldset>
+        <legend>Netzanpassung (optional)</legend>
+        <label>OSM-Way-IDs (kommagetrennt) <input type="text" id="netzanpassung-osm-ids" placeholder="z. B. 123456, 789012" /></label>
+        <label>Aktion
+          <select id="netzanpassung-aktion"></select>
+        </label>
+        <label>Wert <input type="number" id="netzanpassung-wert" step="any" disabled /></label>
+        <button type="button" id="netzanpassung-add-btn">Regel hinzufügen</button>
+        <ul class="point-list" id="netzanpassung-list"></ul>
+        <label>Bezeichnung <input type="text" id="netzanpassung-label" placeholder="optional" /></label>
+      </fieldset>
+
+      <button type="button" class="schritt-weiter" data-weiter="2">Zur Berechnung</button>
+      </details>
+
+      <details class="schritt" name="schritt" id="schritt-4">
+        <summary><span class="schritt-nr">4</span> Auswertung <span class="schritt-info"><span id="ergebnisse-count">0</span></span></summary>
       <p class="hint">Jeder Berechnen-Lauf bleibt erhalten und kann einzeln ein-/ausgeblendet werden. Per ▲/▼ lässt sich die Reihenfolge ändern – bei sich überlappenden Strecken wird das unterste Netz in dieser Liste zuoberst gezeichnet.</p>
       <ul class="point-list" id="ergebnisse-list"></ul>
 
+      <button type="button" class="schritt-weiter" id="zur-auswertung-btn">Zur Auswertung</button>
       <div id="segmentierung-row" class="auswertung-row">
         <strong>Netz in Kanten segmentieren</strong>
-        <p class="hint">Segmentiert genau EIN ausgewähltes Ergebnisnetz in einzelne OSM-Kanten (dominante VFS-Stufe, Verbindungszählung) -- Name in der Liste: "&lt;Ergebnisnetz&gt;_segmentiert". Klick auf eine Kante hebt sie hervor.</p>
+        <p class="hint">Segmentiert genau EIN ausgewähltes Ergebnisnetz in einzelne OSM-Kanten (höchste VFS-Stufe, Anzahl der Verbindungen je Straße) -- Name in der Liste: "&lt;Ergebnisnetz&gt;_segmentiert". Klick auf eine Kante hebt sie hervor.</p>
         <label>Ergebnisnetz <select id="segmentierung-quelle"></select></label>
         <button type="button" id="segmentierung-btn">Netz in Kanten segmentieren</button>
         <p class="hint" id="segmentierung-hint"></p>
       </div>
+      </details>
+
+      <div id="status"></div>
+
     </div>
 
     <div id="auswertung-ansicht" style="display: none">
@@ -262,7 +327,7 @@
         <p>Wo die angestrebte Angebotsqualität selbst auf der zeitkürzesten Route nicht erreichbar ist, wird die bestmögliche erreichbare Angebotsqualität angesetzt.</p>
       </details>
       <details>
-        <summary>So ist das Vorgehen aufgebaut</summary>
+        <summary>Aufbau</summary>
         <ol>
           <li>Festlegen der Quellen und Ziele des Lkw-Verkehrs sowie der Anknüpfungspunkte an das zwischengemeindliche Straßennetz.</li>
           <li>Das Tool bildet daraus alle sinnvollen <b>Verbindungen (Binnen-, Quell-/Ziel- und Durchgangsverkehre)</b>.</li>
@@ -272,7 +337,17 @@
         <p>Die Methodik der Netzbildung stammt aus der Dissertation von Jan Kuchhäuser: Kuchhäuser, Jan (2026): Modellgestütztes Netzplanungsverfahren für Lkw-Verkehre in Städten. Dissertation, Bergische Universität Wuppertal.</p>
       </details>
       <details>
-        <summary>Begriffe</summary>
+        <summary>Vorgehen</summary>
+        <ol>
+          <li><b>Quellen und Ziele erfassen:</b> Zentralitäten und Anbindungspunkte per Klick auf die Karte setzen, unter "Import &amp; Export" als Datei importieren oder zum Ausprobieren den Beispieldatensatz laden.</li>
+          <li><b>Berechnen:</b> Verkehrsarten und Nullfall oder Planfall wählen, beim Planfall die Ziel-Angebotsqualität.</li>
+          <li><b>Netz anpassen</b> (optional): einzelne Strecken sperren oder ändern und erneut berechnen.</li>
+          <li><b>Auswertung:</b> Netze ein- und ausblenden und vergleichen, unter "Auswertung" Kennzahlen ansehen, unter "Import &amp; Export" speichern.</li>
+        </ol>
+        <p>Der Stand wird in diesem Browser zwischengespeichert. Zum Aufbewahren oder Weitergeben unter "Import &amp; Export" als Projektdatei speichern.</p>
+      </details>
+      <details>
+        <summary>Begriffsdefinitionen</summary>
         <dl>
           <dt>Innergemeindliche Zentralität</dt><dd>Quelle oder Ziel des Lkw-Verkehrs im Gemeindegebiet, nach verkehrlicher Bedeutung in die Stufen A bis D eingeordnet (Tabelle unten).</dd>
           <dt>Anbindungspunkt</dt><dd>Übergabepunkt zwischen dem gemeindlichen Netz und dem überörtlichen Straßennetz, in der Regel an der Gemeindegrenze.</dd>
@@ -299,7 +374,7 @@
         <p>Einzelne Standorte können nach planerischer Bewertung höher oder niedriger eingestuft werden.</p>
       </details>
       <details>
-        <summary>Was für Daten werden in dem Tool verwendet?</summary>
+        <summary>Datengrundlage</summary>
         <p>Das Tool nutzt ausschließlich öffentlich verfügbare Daten und Ihre eigenen Eingaben.</p>
         <ul>
           <li><b>Straßennetz:</b> OpenStreetMap (Stand Dezember 2026) mit Straßenklasse, Geschwindigkeit und Zugangsregeln.</li>
@@ -317,41 +392,49 @@
         <p>Grundlage ist ein Lkw mit den Maximalmaßen nach StVZO: 40 t Gesamtgewicht, 2,55 m breit, 4 m hoch, 18,75 m lang, höchstens 85 km/h.</p>
         <p>Wohnstraßen werden deutlich, Kreisstraßen und kleinere Verbindungsstraßen leicht nachrangig gegenüber Bundes- und Landesstraßen behandelt.</p>
         <p><b>Berücksichtigte Beschränkungen:</b> die amtlichen Lkw-Beschränkungen aus SEVAS (NRW) und Angaben aus OpenStreetMap, also Fahrverbote sowie Grenzen für Gewicht, Höhe, Breite und Länge, auch wenn sie nur in eine Richtung gelten.</p>
-        <p>Gesperrte Strecken werden nicht befahren. Strecken mit "Anlieger frei" oder "Lieferverkehr frei" werden nur genutzt, wenn ein Ziel anders kaum erreichbar ist.</p>
+        <p>Gesperrte Strecken werden nicht befahren. Strecken mit "Anlieger frei" (Zusatzzeichen 1020-30) oder "Lieferverkehr frei" (Zusatzzeichen 1026-35) werden nur genutzt, wenn ein Ziel anders nicht erreichbar ist.</p>
       </details>
       <details>
-        <summary>In fünf Schritten zum Ergebnis</summary>
-        <ol>
-          <li>Zentralitäten und Anbindungspunkte per Klick auf die Karte erfassen oder unter "Import &amp; Export" als Datei importieren.</li>
-          <li>Verkehrsarten wählen.</li>
-          <li>Nullfall oder Planfall wählen, beim Planfall die Ziel-Angebotsqualität, dann "Berechnen".</li>
-          <li>Ergebnisnetze auf der Karte ein- und ausblenden und vergleichen.</li>
-          <li>Unter "Auswertung" Kennzahlen ansehen, unter "Import &amp; Export" speichern.</li>
-        </ol>
-        <p>Die Ergebnisse gehen beim Neuladen der Seite verloren, bitte vorher exportieren.</p>
-      </details>
-      <details>
-        <summary>Ergebnisse richtig lesen</summary>
+        <summary>Ergebnisdarstellung</summary>
         <ul>
-          <li><b>Farbe:</b> unterscheidet die berechneten Netze.</li>
+          <li><b>Farbe:</b> zeigt bei einem sichtbaren Netz die Verbindungsfunktionsstufe (dunkel = höher), bei mehreren Netzen, welches Netz es ist. Die Legende auf der Karte schaltet um.</li>
           <li><b>Linienstärke:</b> je dicker, desto höher die Verbindungsfunktionsstufe.</li>
           <li><b>Reihenfolge:</b> Das unterste Netz der Liste liegt auf der Karte oben.</li>
         </ul>
         <p><b>Grenzen:</b> Das Ergebnis ist ein Planungsvorschlag und ersetzt keine Prüfung vor Ort. Sowohl die Routenwahl als auch die Ergebnisse basieren auf offenen Methoden und Daten. Das reelle Routenwahlverhalten kann abweichen. Es beruht auf den erfassten Standorten, dem Datenstand des Netzes und den verwendeten Eingangsdaten.</p>
       </details>
+      <section id="anleitung-projekt">
+        <h3>Hinweise</h3>
+        <p>Dieses Tool ist ein Forschungsprototyp. Alle Angaben und Ergebnisse sind ohne Gewähr und ersetzen keine fachliche Prüfung.</p>
+        <!-- TODO: "Dissertation von Kuchhäuser (2026)" auf die Veröffentlichungsseite der Universitätsbibliothek verlinken, sobald verfügbar -->
+        <p>Die methodische Grundlage bildet die Dissertation von Kuchhäuser (2026).</p>
+        <p>Das Tool wurde im Rahmen des Forschungsprojektes <a href="https://gut.uni-wuppertal.de/de/forschung/diversity/" target="_blank" rel="noopener">„Digitalisierung von Verkehrszeichen und Lkw-Führung in Städten“ (DiVerSity)</a> entwickelt.</p>
+        <p>Fördergeber: Ministerium für Umwelt, Naturschutz und Verkehr des Landes Nordrhein-Westfalen, Bezirksregierung Düsseldorf im Rahmen der Richtlinien zur Förderung der Vernetzten Mobilität und des Mobilitätsmanagements (FöRi-MM)</p>
+      </section>
     </div>
 
     <div id="export-ansicht" style="display: none">
       <h3>Import &amp; Export</h3>
-      <p class="hint">Später auch: komplette Zwischenstände (Ergebnisnetze, Auswertungsläufe) speichern und wieder hochladen.</p>
+
+      <div class="auswertung-row">
+        <strong>Projekt</strong>
+        <p class="hint">Punkte, Netzanpassungen, Einstellungen und Ergebnisnetze in einer Datei. Der aktuelle Stand wird außerdem in diesem Browser zwischengespeichert und nach dem Neuladen wiederhergestellt. "Projekt laden" ersetzt den aktuellen Stand.</p>
+        <label>Dateiname <input type="text" id="projekt-dateiname" placeholder="optional, sonst automatisch erzeugt" /></label>
+        <button type="button" id="projekt-speichern-btn">Projekt speichern</button>
+        <button type="button" data-datei="projekt-laden-input" title="Ersetzt den aktuellen Stand">Projekt laden</button>
+        <input type="file" id="projekt-laden-input" accept=".json" hidden />
+        <button type="button" id="projekt-neu-btn">Neues Projekt</button>
+        <p class="hint" id="projekt-hint"></p>
+      </div>
 
       <div class="auswertung-row">
         <strong>Innergemeindliche Zentralitäten &amp; Anbindungspunkte</strong>
-        <p class="hint">Export als GeoPackage (Layer "zentralitaeten"/"anbindungspunkte") -- dasselbe Format, das core/netzbildung_batch.py als Eingabe erwartet. Import ergänzt die aktuell erfassten Punkte auf der Hauptseite (ersetzt sie nicht).</p>
+        <p class="hint">Der Import ergänzt die erfassten innergemeindlichen Zentralitäten und Anbindungspunkte auf der Hauptseite (ersetzt sie nicht).</p>
         <label>Dateiname <input type="text" id="punkte-gpkg-export-dateiname" placeholder="optional, sonst automatisch erzeugt" /></label>
         <button type="button" id="punkte-gpkg-export-btn">Als GeoPackage exportieren</button>
         <p class="hint" id="punkte-gpkg-export-hint"></p>
-        <label>GeoPackage importieren <input type="file" id="punkte-gpkg-import-input" accept=".gpkg" /></label>
+        <button type="button" data-datei="punkte-gpkg-import-input">GeoPackage importieren</button>
+        <input type="file" id="punkte-gpkg-import-input" accept=".gpkg" hidden />
         <p class="hint" id="punkte-gpkg-import-hint"></p>
       </div>
 
@@ -379,6 +462,7 @@
     </div>
   </div>
 
+  <div id="legenden-links">
   <details id="alkis-legende" style="display: none">
     <summary>ALKIS-Legende</summary>
     <div class="diagramm-legende" id="alkis-legende-eintraege"></div>
@@ -389,14 +473,9 @@
     <summary>OSM-Netz-Legende</summary>
     <div class="diagramm-legende" id="osm-netz-legende-eintraege"></div>
   </details>
-
-  <button type="button" id="quellenangabe-btn" title="Methodische Grundlage">ⓘ</button>
-  <div id="quellenangabe-popup" style="display: none">
-    <p><strong>Autor:</strong> Jan Kuchhäuser</p>
-    <p><strong>Fördergeber:</strong> <span class="offen">noch offen</span></p>
-    <p><strong>Zitierweise:</strong> <span class="offen">noch offen</span></p>
   </div>
 </div>
 <script src="app.js"></script>
+<script src="projekt.js"></script>
 </body>
 </html>
