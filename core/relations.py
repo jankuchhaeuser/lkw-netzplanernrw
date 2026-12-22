@@ -245,9 +245,45 @@ def build_durchgangsverkehr_relationen(anbindungspunkte, start_id=1, regeln=None
     return relations
 
 
+# Anpassungen einzelner Verbindungen: {Schluessel: VFS}; "" streicht die Verbindung.
+# Der Schluessel nennt Verkehrsart und beide Endpunkte (Koordinaten), haengt also
+# weder von Punktnummern noch von der Reihenfolge der Punkte ab.
+
+
+def verbindungs_schluessel(rel):
+    enden = sorted((
+        "{0:.6f},{1:.6f}".format(rel["start_lon"], rel["start_lat"]),
+        "{0:.6f},{1:.6f}".format(rel["end_lon"], rel["end_lat"]),
+    ))
+    return "|".join([rel["verkehrsart"]] + enden)
+
+
+def pruefe_anpassungen(anpassungen):
+    if anpassungen is None:
+        return {}
+    if not isinstance(anpassungen, dict) or any(v not in VFS_STUFEN + [""] for v in anpassungen.values()):
+        raise ValueError("Angepasste Verbindungen: ungueltiger Aufbau oder ungueltige VFS.")
+    return anpassungen
+
+
+def wende_anpassungen_an(relations, anpassungen):
+    """Setzt die angepasste VFS, entfernt gestrichene Verbindungen und nummeriert neu."""
+    anpassungen = pruefe_anpassungen(anpassungen)
+    if not anpassungen or not relations:
+        return relations
+    ergebnis = []
+    erste_id = relations[0]["relation_id"]
+    for rel in relations:
+        vfs = anpassungen.get(verbindungs_schluessel(rel), rel["vfs"])
+        if not vfs:
+            continue
+        ergebnis.append(dict(rel, vfs=vfs, relation_id=erste_id + len(ergebnis)))
+    return ergebnis
+
+
 def build_verflechtungsmatrix(zentralitaeten, anbindungspunkte,
                                include_quell_ziel=True, include_binnen=True, include_durchgang=True,
-                               regeln=None):
+                               regeln=None, anpassungen=None):
     """
     Baut die vollstaendige Verflechtungsmatrix aus den gewuenschten Verkehrsarten
     mit einer durchgehenden relation_id-Nummerierung (Reihenfolge: Quell-/Ziel,
@@ -278,4 +314,4 @@ def build_verflechtungsmatrix(zentralitaeten, anbindungspunkte,
         relations += part
         next_id += len(part)
 
-    return relations
+    return wende_anpassungen_an(relations, anpassungen)

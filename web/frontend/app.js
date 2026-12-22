@@ -124,7 +124,8 @@ const LAYER_STACK_ORDER = [
   OSM_NETZ_LINE_LAYER_ID, OSM_NETZ_LABEL_LAYER_ID,
   SEVAS_LAYER_ID,
   VG250_GEM_LINE_LAYER_ID, VG250_GEM_LABEL_LAYER_ID,
-  VERFLECHTUNGSMATRIX_LAYER_ID, RESULT_LAYER_ID,
+  "verflechtungsmatrix-geaendert", VERFLECHTUNGSMATRIX_LAYER_ID, "verflechtungsmatrix-hervorhebung",
+  RESULT_LAYER_ID,
 ];
 
 function addLayerOrdered(layerSpec) {
@@ -160,6 +161,7 @@ const state = {
   anbindungspunkte: [],
   netzanpassungRegeln: [],
   verflechtungsregeln: null, // null = Standard, sonst eigene Regeln (regeln.js)
+  verflechtungsanpassungen: {}, // einzelne Verbindungen (verflechtungen.js)
   ergebnisse: [], // { id, label, geojson, visible }
   config: {
     hierarchiestufen: ["A", "B", "C", "D"],
@@ -293,6 +295,9 @@ function aktualisiereAufwand() {
       include_binnen: document.getElementById("include-binnen").checked,
       include_durchgang: document.getElementById("include-durchgang").checked,
     };
+    // Eine sichtbare Vorschau haelt mit Punkten und Verkehrsarten Schritt.
+    if (verflechtungsmatrixAktiv) updateVerflechtungsmatrix();
+    else zeigeAnpassungsStatus();
     if (state.zentralitaeten.length === 0 || !Object.values(flags).some(Boolean)) {
       el.textContent = "";
       return;
@@ -306,6 +311,7 @@ function aktualisiereAufwand() {
           anbindungspunkte: state.anbindungspunkte.map((p) => ({ name: p.name, strassenklasse: p.strassenklasse, lon: p.lon, lat: p.lat })),
           ...flags,
           verflechtungsregeln: state.verflechtungsregeln,
+          verflechtungsanpassungen: state.verflechtungsanpassungen,
         }),
       });
       if (!resp.ok) throw new Error();
@@ -474,6 +480,7 @@ map.on("click", (e) => {
     return; // Klick auf eine OSM-Netz-/Segmentierungs-Kante wird vom jeweils dedizierten Handler behandelt.
   }
   // Klick auf eine Strecke eines Ergebnisnetzes zeigt deren Verbindungen (relationen.js).
+  if (zeigeVerflechtungen(e)) return;
   if (zeigeRelationen(e.lngLat)) return;
   if (zeigeRestriktion(e)) return;
   oeffneErfassenPopup(e.lngLat);
@@ -1078,85 +1085,6 @@ document.getElementById("alkis-toggle").addEventListener("change", (ev) => {
   updateAlkis();
 });
 map.on("moveend", updateAlkisDebounced);
-
-// Vorschau der rohen Verflechtungsmatrix als Luftlinien vor der Umlegung,
-// analog zum "Verflechtungsmatrix anzeigen"-Button im QGIS-Plugin -- eigener
-// Endpunkt (core/relations.py direkt, kein GraphHopper noetig), daher separat
-// vom Berechnen-Ablauf und ohne GraphHopper-Abhaengigkeit nutzbar. Wie
-// Segmentierung/Auswertung eine Momentaufnahme, kein Live-Update bei
-// Aenderung der Punkte/Verkehrsarten -- erneut umschalten zum Aktualisieren.
-let verflechtungsmatrixAktiv = false;
-
-function ensureVerflechtungsmatrixLayer() {
-  if (map.getLayer(VERFLECHTUNGSMATRIX_LAYER_ID)) return;
-  map.addSource(VERFLECHTUNGSMATRIX_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-  addLayerOrdered({
-    id: VERFLECHTUNGSMATRIX_LAYER_ID,
-    type: "line",
-    source: VERFLECHTUNGSMATRIX_SOURCE_ID,
-    layout: { visibility: "none", "line-join": "round", "line-cap": "round" },
-    paint: {
-      "line-color": [
-        "match", ["get", "verkehrsart"],
-        "quell_ziel", VERKEHRSART_FARBEN.quell_ziel,
-        "binnen", VERKEHRSART_FARBEN.binnen,
-        "durchgang", VERKEHRSART_FARBEN.durchgang,
-        "#999999",
-      ],
-      "line-width": 1.5,
-      "line-dasharray": [2, 2],
-    },
-  });
-}
-
-function updateVerflechtungsmatrix() {
-  const hint = document.getElementById("verflechtungsmatrix-hint");
-  const btn = document.getElementById("verflechtungsmatrix-btn");
-  ensureVerflechtungsmatrixLayer();
-
-  if (!verflechtungsmatrixAktiv) {
-    map.setLayoutProperty(VERFLECHTUNGSMATRIX_LAYER_ID, "visibility", "none");
-    hint.textContent = "";
-    btn.textContent = "Verflechtungsmatrix anzeigen";
-    return;
-  }
-  btn.textContent = "Verflechtungsmatrix ausblenden";
-
-  if (state.zentralitaeten.length === 0) {
-    map.setLayoutProperty(VERFLECHTUNGSMATRIX_LAYER_ID, "visibility", "none");
-    hint.textContent = "Mindestens eine Innergemeindliche Zentralität erforderlich.";
-    return;
-  }
-
-  hint.textContent = "Berechne...";
-  fetch("/api/verflechtungsmatrix", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      zentralitaeten: state.zentralitaeten.map((p) => ({ name: p.name, hierarchiestufe: p.hierarchiestufe, lon: p.lon, lat: p.lat })),
-      anbindungspunkte: state.anbindungspunkte.map((p) => ({ name: p.name, strassenklasse: p.strassenklasse, lon: p.lon, lat: p.lat })),
-      include_quell_ziel: document.getElementById("include-quell-ziel").checked,
-      include_binnen: document.getElementById("include-binnen").checked,
-      include_durchgang: document.getElementById("include-durchgang").checked,
-      verflechtungsregeln: state.verflechtungsregeln,
-    }),
-  })
-    .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
-    .then(({ ok, data }) => {
-      if (!ok) throw new Error(data.detail || "Unbekannter Fehler.");
-      map.getSource(VERFLECHTUNGSMATRIX_SOURCE_ID).setData(data);
-      map.setLayoutProperty(VERFLECHTUNGSMATRIX_LAYER_ID, "visibility", "visible");
-      hint.textContent = `${data.features.length} Relation(en) angezeigt.`;
-    })
-    .catch((err) => {
-      hint.textContent = String(err.message || err);
-    });
-}
-
-document.getElementById("verflechtungsmatrix-btn").addEventListener("click", () => {
-  verflechtungsmatrixAktiv = !verflechtungsmatrixAktiv;
-  updateVerflechtungsmatrix();
-});
 
 document.getElementById("saq-select").innerHTML = state.config.saq_options.map((o) => `<option value="${o}">${o}</option>`).join("");
 document.querySelectorAll('input[name="mode"]').forEach((el) => {
@@ -1789,12 +1717,13 @@ let ergebnisIdCounter = 0;
 // "Nullfall #3" neben "Planfall (Ziel SAQ C) #2" aus demselben Klick).
 let ergebnisLaufCounter = 0;
 
-function ergebnisLabelFor(netzzustandKey, netzanpassungRegeln, netzanpassungLabel, lauf, eigeneRegeln) {
+function ergebnisLabelFor(netzzustandKey, netzanpassungRegeln, netzanpassungLabel, lauf, eigeneRegeln, angepasst) {
   let label = netzzustandLabelFor(netzzustandKey);
   if (netzanpassungRegeln && netzanpassungRegeln.length > 0) {
     label += ` – ${netzanpassungLabel || "angepasst"}`;
   }
   if (eigeneRegeln) label += " – eigene Regeln";
+  if (angepasst) label += " – angepasste Verbindungen";
   label += ` (Lauf ${lauf})`;
   return label;
 }
@@ -2263,6 +2192,7 @@ document.getElementById("berechnen-btn").addEventListener("click", async () => {
     netzanpassung_regeln: state.netzanpassungRegeln,
     netzanpassung_label: document.getElementById("netzanpassung-label").value.trim() || null,
     verflechtungsregeln: state.verflechtungsregeln,
+    verflechtungsanpassungen: { ...state.verflechtungsanpassungen },
   };
 
   const fortschrittEl = document.getElementById("berechnen-fortschritt");
@@ -2357,7 +2287,8 @@ document.getElementById("berechnen-btn").addEventListener("click", async () => {
     for (const [netzzustandKey, features] of gruppen) {
       addErgebnis(
         { type: "FeatureCollection", features },
-        ergebnisLabelFor(netzzustandKey, state.netzanpassungRegeln, body.netzanpassung_label, lauf, body.verflechtungsregeln),
+        ergebnisLabelFor(netzzustandKey, state.netzanpassungRegeln, body.netzanpassung_label, lauf, body.verflechtungsregeln,
+          anzahlAnpassungen(body.verflechtungsanpassungen).gesamt > 0),
         netzzustandKey,
       );
     }

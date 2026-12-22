@@ -52,7 +52,9 @@ FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 # relations.py ist bewusst frei von geopandas/pandas (siehe dortiger Docstring),
 # genau damit es -- wie hier -- ohne Subprozess direkt importiert werden kann.
 sys.path.insert(0, str(CORE_DIR))
-from relations import build_verflechtungsmatrix, pruefe_regeln, standard_regeln  # noqa: E402
+from relations import (  # noqa: E402
+    build_verflechtungsmatrix, pruefe_anpassungen, pruefe_regeln, standard_regeln, verbindungs_schluessel,
+)
 
 # Spaeter (zentrales Hosting) per Umgebungsvariable auf den echten Server
 # zeigen; Default deckt sich mit dem Plugin-Default fuer den lokalen Fall.
@@ -241,6 +243,7 @@ class NetzbildungRequest(BaseModel):
     netzanpassung_regeln: list[NetzanpassungRegel] = []
     netzanpassung_label: Optional[str] = None
     verflechtungsregeln: Optional[dict] = None  # None = Standard nach Dissertation
+    verflechtungsanpassungen: Optional[dict] = None  # einzelne Verbindungen, "" = gestrichen
 
 
 _osm_network_gdf = None  # lazy-geladenes GeoDataFrame, siehe lifespan()
@@ -1117,6 +1120,7 @@ def netzbildung(req: NetzbildungRequest):
         raise HTTPException(400, "Mindestens eine Verkehrsart muss aktiv sein.")
     try:
         pruefe_regeln(req.verflechtungsregeln)
+        pruefe_anpassungen(req.verflechtungsanpassungen)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -1169,6 +1173,11 @@ def netzbildung(req: NetzbildungRequest):
                 with open(verflechtungsregeln_path, "w", encoding="utf-8") as f:
                     json.dump(req.verflechtungsregeln, f)
                 cmd += ["--verflechtungsregeln", str(verflechtungsregeln_path)]
+            if req.verflechtungsanpassungen:
+                anpassungen_path = tmpdir / "verflechtungsanpassungen.json"
+                with open(anpassungen_path, "w", encoding="utf-8") as f:
+                    json.dump(req.verflechtungsanpassungen, f)
+                cmd += ["--verflechtungsanpassungen", str(anpassungen_path)]
 
             env = os.environ.copy()
             env.pop("PYTHONHOME", None)
@@ -1220,6 +1229,7 @@ class VerflechtungsmatrixRequest(BaseModel):
     include_binnen: bool = True
     include_durchgang: bool = True
     verflechtungsregeln: Optional[dict] = None
+    verflechtungsanpassungen: Optional[dict] = None
 
 
 @app.post("/api/relationen_anzahl")
@@ -1233,6 +1243,7 @@ def relationen_anzahl(req: VerflechtungsmatrixRequest):
             include_binnen=req.include_binnen,
             include_durchgang=req.include_durchgang,
             regeln=req.verflechtungsregeln,
+            anpassungen=req.verflechtungsanpassungen,
         )
     except ValueError as e:
         raise HTTPException(400, str(e))
@@ -1269,9 +1280,12 @@ def verflechtungsmatrix(req: VerflechtungsmatrixRequest):
             include_durchgang=req.include_durchgang,
             regeln=req.verflechtungsregeln,
         )
+        anpassungen = pruefe_anpassungen(req.verflechtungsanpassungen)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
+    # Die Vorschau behaelt gestrichene Verbindungen (vfs ""), damit sie sich
+    # wiederherstellen lassen; vfs_regel ist der Wert ohne Anpassung.
     features = [
         {
             "type": "Feature",
@@ -1282,7 +1296,9 @@ def verflechtungsmatrix(req: VerflechtungsmatrixRequest):
                 "bis_name": rel["bis_name"] or str(rel["bis_id"]),
                 "hierarchiestufe": rel["hierarchiestufe"],
                 "strassenklasse": rel["strassenklasse"],
-                "vfs": rel["vfs"],
+                "vfs": anpassungen.get(verbindungs_schluessel(rel), rel["vfs"]),
+                "vfs_regel": rel["vfs"],
+                "schluessel": verbindungs_schluessel(rel),
             },
             "geometry": {
                 "type": "LineString",

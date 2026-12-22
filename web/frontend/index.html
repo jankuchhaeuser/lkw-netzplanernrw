@@ -76,6 +76,13 @@
   .auswertung-veraltet { color: #a15c00; font-size: 12px; margin: 6px 0 0; }
   .auswertung-veraltet button.link { display: inline; width: auto; margin: 0; padding: 0; border: none; background: none;
     color: #0b5cad; text-decoration: underline; font-size: inherit; cursor: pointer; }
+  .verflechtung-popup { width: 290px; font-size: 12px; }
+  .verflechtung-liste { max-height: 260px; overflow-y: auto; }
+  .verflechtung-zeile { border-top: 1px solid #ddd; padding: 6px 0; }
+  .verflechtung-knoepfe { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .verflechtung-knoepfe button { font-size: 11px; padding: 2px 6px; cursor: pointer; }
+  #anpassungen-reset-btn { border: none; background: none; padding: 0;
+    margin-top: 6px; color: #0b5cad; text-decoration: underline; cursor: pointer; font-size: 12px; }
   .relationen-popup { width: 280px; font-size: 12px; }
   .relationen-liste { max-height: 260px; overflow-y: auto; margin-top: 6px; }
   .relationen-netz { font-weight: 600; margin: 6px 0 2px; display: flex; gap: 6px; align-items: center; }
@@ -252,11 +259,12 @@
         <label><input type="checkbox" id="include-durchgang" checked /> Durchgangsverkehr</label>
       </fieldset>
 
-      <button type="button" id="regeln-btn">Verflechtungsregeln anpassen</button>
+      <button type="button" id="regeln-btn">Verflechtungsregeln global anpassen</button>
       <p class="hint" id="regeln-hint">Standard nach Dissertation.</p>
 
-      <button type="button" id="verflechtungsmatrix-btn">Verflechtungsmatrix anzeigen</button>
+      <button type="button" id="verflechtungsmatrix-btn">Verflechtungen anzeigen und anpassen</button>
       <p class="hint" id="verflechtungsmatrix-hint"></p>
+      <button type="button" id="anpassungen-reset-btn" hidden>Alle Anpassungen zurücksetzen</button>
 
       <p class="hint" id="berechnen-aufwand"></p>
       <button id="berechnen-btn">Berechnen</button>
@@ -369,7 +377,7 @@
         <summary>Vorgehen</summary>
         <ol>
           <li><b>Quellen und Ziele erfassen:</b> Zentralitäten und Anbindungspunkte per Klick auf die Karte setzen, unter "Import &amp; Export" als Datei importieren oder zum Ausprobieren den Beispieldatensatz laden.</li>
-          <li><b>Berechnen:</b> Verkehrsarten und Nullfall oder Planfall wählen, beim Planfall die Ziel-Angebotsqualität. Welche Punkte wie verbunden werden, steht unter "Verflechtungsregeln anpassen".</li>
+          <li><b>Berechnen:</b> Verkehrsarten und Nullfall oder Planfall wählen, beim Planfall die Ziel-Angebotsqualität. Welche Punkte wie verbunden werden, steht unter "Verflechtungsregeln global anpassen". Einzelne Verbindungen lassen sich unter "Verflechtungen anzeigen und anpassen" per Klick auf die Linie hoch- oder herabstufen oder löschen.</li>
           <li><b>Netz anpassen</b> (optional): einzelne Strecken sperren oder ändern und erneut berechnen.</li>
           <li><b>Auswertung:</b> Netze ein- und ausblenden und vergleichen, unter "Auswertung" Kennzahlen ansehen, unter "Import &amp; Export" speichern.</li>
         </ol>
@@ -508,15 +516,15 @@
 <dialog id="regeln-dialog" aria-labelledby="regeln-titel">
   <h3 id="regeln-titel">Verflechtungsregeln</h3>
   <p>Die Regeln legen fest, welche Punkte miteinander verbunden werden und mit welcher Verbindungsfunktionsstufe
-    (VFS I = höchste Bedeutung, „–“ = keine Verbindung). Der Standard folgt der Dissertation von Kuchhäuser
-    (Kapitel 5.5 und 5.6, Tabelle 16). Sie stützt sich dabei auf die RIN 2008 und auf Thiemermanns Regeln für die
-    zwischengemeindliche Güterverkehrsplanung. Die VFS wirkt auf Darstellung und Auswertung, nicht auf die Routenwahl.</p>
+    (VFS I = höchste Bedeutung, „–“ = keine Verbindung). Der Standard folgt der Dissertation von Kuchhäuser. Die Regeln
+    sind aus den RIN 2008 und den Anpassungen von Thiemermann (2024) für die zwischengemeindliche
+    Güterverkehrsplanung abgeleitet.</p>
 
   <h4>Quell-/Zielverkehre</h4>
   <table id="regeln-tabelle-quell_ziel"></table>
-  <p><b>Wie:</b> Jede Zentralität wird mit jedem Anbindungspunkt einer zulässigen Straßenklasse verbunden. Die VFS
+  <p><b>Regel:</b> Jede Zentralität wird mit jedem Anbindungspunkt einer zulässigen Straßenklasse verbunden. Die VFS
     richtet sich nach der Hierarchiestufe der Zentralität.</p>
-  <p><b>Warum:</b> Die VFS wird aus der zwischengemeindlichen Netzplanung übernommen, damit beide Planungsebenen
+  <p><b>Begründung:</b> Die VFS wird aus der zwischengemeindlichen Netzplanung übernommen, damit beide Planungsebenen
     zusammenpassen. Je bedeutender ein Standort, desto höherrangig die Straßen, an die er angebunden wird. Die
     Straßenklassen sind die Ersatzregel, wenn kein funktional gegliedertes zwischengemeindliches Netz vorliegt.
     Verbunden wird mit allen passenden Punkten, nicht nur mit dem nächsten: Liegt ein Ziel in der Gegenrichtung,
@@ -524,23 +532,21 @@
 
   <h4>Binnenverkehre</h4>
   <table id="regeln-tabelle-binnen"></table>
-  <p><b>Wie:</b> Alle Zentralitäten werden paarweise verbunden, unabhängig von ihrer Stufe als VFS IV.</p>
-  <p><b>Warum:</b> Fahrten zwischen Standorten entstehen als Direktverkehr, über das Depot eines
+  <p><b>Regel:</b> Alle Zentralitäten werden paarweise verbunden, unabhängig von ihrer Stufe als VFS IV.</p>
+  <p><b>Begründung:</b> Fahrten zwischen Standorten entstehen als Direktverkehr, über das Depot eines
     Logistikdienstleisters oder als Teil einer Sammel- oder Verteiltour. Deshalb wird jede Zentralität mit jeder
-    verbunden. Eine hohe Bedeutung lässt sich daraus nicht ableiten: Zwischen einem Chemiepark und einem
-    Automobilstandort, beide Stufe A, besteht etwa kein maßgeblicher Güteraustausch.</p>
+    verbunden. Eine hohe Bedeutung lässt sich daraus nicht ableiten. Beispielsweise lässt sich zwischen einem
+    Chemiepark und einem Automobilstandort, beide Stufe A, kein maßgeblicher Güteraustausch unterstellen.</p>
   <p class="hint">Noch nicht umgesetzt: Die Dissertation verbindet logistische Knoten (Seehäfen, Binnenhäfen,
     Anlagen des kombinierten Verkehrs) untereinander und mit Zentralitäten der Stufen A bis C entsprechend ihrer
     Hierarchiestufe.</p>
 
   <h4>Durchgangsverkehre</h4>
   <table id="regeln-tabelle-durchgang"></table>
-  <p><b>Wie:</b> Alle Anbindungspunkte werden paarweise verbunden. Die niedrigerrangige der beiden Straßenklassen
+  <p><b>Regel:</b> Alle Anbindungspunkte werden paarweise verbunden. Die niedrigerrangige der beiden Straßenklassen
     bestimmt die VFS.</p>
-  <p><b>Warum:</b> Fahrten ohne Quelle oder Ziel im Planungsraum belasten das Netz, wenn sie durch bebaute Gebiete
+  <p><b>Begründung:</b> Fahrten ohne Quelle oder Ziel im Planungsraum belasten das Netz, wenn sie durch bebaute Gebiete
     führen. Ihre Einstufung folgt derselben Logik wie die Anbindung der Zentralitäten.</p>
-  <p class="hint">Noch nicht umgesetzt: Laut Dissertation kann ein Paar entfallen, wenn eine wahrscheinliche Route
-    kein bebautes Gebiet durchquert. Der Planer bildet immer alle Paare.</p>
 
   <div class="regeln-knoepfe">
     <button type="button" id="regeln-standard-btn">Auf Standard zurücksetzen</button>
@@ -552,6 +558,7 @@
 
 <script src="verkehrszeichen.js"></script>
 <script src="app.js"></script>
+<script src="verflechtungen.js"></script>
 <script src="regeln.js"></script>
 <script src="relationen.js"></script>
 <script src="projekt.js"></script>

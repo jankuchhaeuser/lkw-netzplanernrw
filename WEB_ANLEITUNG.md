@@ -30,7 +30,7 @@ Verbindungen ab.
 ## 3. Die drei Ansichten
 
 Oben im Panel wechselst du zwischen **Hauptseite**, **Auswertung** und
-**Verflechtungsregeln** (Schritt 2): "Verflechtungsregeln anpassen" öffnet ein Fenster mit je einer Tabelle für
+**Verflechtungsregeln** (Schritt 2): "Verflechtungsregeln global anpassen" öffnet ein Fenster mit je einer Tabelle für
 Quell-/Ziel-, Binnen- und Durchgangsverkehre. Jede Zelle legt fest, ob eine Paarung verbunden wird und mit welcher
 VFS ("–" = keine Verbindung). Vorbelegt ist der Standard der Dissertation, dort mit Begründung; Abweichungen sind
 farbig markiert. Ergebnisse mit eigenen Regeln heißen in der Liste "… – eigene Regeln". Die Regeln werden mit dem
@@ -156,14 +156,18 @@ Kanten werden im OSM-Netz (sofern eingeblendet) rot markiert, solange die
 Regel besteht — verschwindet wieder, sobald die Regel über "×" entfernt
 wird.
 
-## 9. Verflechtungsmatrix-Vorschau (optional)
+## 9. Verflechtungen anzeigen und anpassen (optional)
 
-Vor der eigentlichen Berechnung zeigt "Verflechtungsmatrix anzeigen" die
-abgeleiteten Relationen als gestrichelte Luftlinien auf der Karte —
-eingefärbt nach Verkehrsart (Quell-/Zielverkehr blau, Binnenverkehr grün,
-Durchgangsverkehr violett). Nützlich, um vor einer (potenziell langen)
-Berechnung zu prüfen, ob die Verflechtungsmatrix plausibel aussieht. Braucht
-keinen GraphHopper-Server.
+Vor der Berechnung zeigt "Verflechtungen anzeigen und anpassen" alle Verbindungen
+als gestrichelte Luftlinien: Quell-/Zielverkehr blau, Binnenverkehr grün,
+Durchgangsverkehr violett. Braucht keinen GraphHopper-Server.
+
+Ein Klick auf eine Linie öffnet die Verbindungen an dieser Stelle. Jede lässt sich
+**hochstufen**, **herabstufen** oder **löschen**. Umgestufte Verbindungen sind
+gelb unterlegt, gelöschte grau (ein Klick darauf stellt sie wieder her). Die
+Änderungen gelten für Aufwandsanzeige und Berechnung und werden im Projekt
+gespeichert; "Alle Anpassungen zurücksetzen" verwirft sie. Sie hängen an den beiden
+Endpunkten: Ändert man die Regeln, bleiben sie bestehen.
 
 ## 10. Berechnen
 

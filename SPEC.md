@@ -237,6 +237,8 @@ unabhängig ein-/ausgeschaltet werden; alle sind standardmäßig aktiv.
 
 Die folgenden Regeln sind der Standard (`standard_regeln()`). Sie lassen sich über den Parameter `regeln` von
 `build_verflechtungsmatrix()` bzw. `--verflechtungsregeln` (JSON-Datei) je Paarung ändern oder abschalten.
+Einzelne Verbindungen lassen sich zusätzlich mit `anpassungen` bzw. `--verflechtungsanpassungen`
+umstufen oder löschen (Web-App).
 
 #### 5.5.1 Quell-/Zielverkehre (`verkehrsart = "quell_ziel"`)
 

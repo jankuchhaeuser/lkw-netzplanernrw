@@ -115,6 +115,13 @@ kein Neuladen.
 - Verbindungsbezogen (SAQ-Verteilung) und Netzbezogen (Netz-Kennzahlen),
   je mit Tabelle/Diagramm-Umschaltung und Absolut/Relativ-Umschaltung
 
+### Verflechtungen anpassen (`verflechtungen.js`)
+- Klick auf eine Vorschaulinie: Hochstufen, Herabstufen, Löschen, Wiederherstellen je Verbindung
+- `verflechtungsanpassungen`: `{Schlüssel: VFS}`, `""` = gelöscht; Schlüssel = Verkehrsart und beide
+  Endkoordinaten (`relations.verbindungs_schluessel`), unabhängig von Punktnummern
+- Geht an `/api/netzbildung`, `/api/relationen_anzahl` und `/api/verflechtungsmatrix`; die Vorschau liefert
+  `vfs`, `vfs_regel`, `schluessel` und behält gelöschte Verbindungen (`vfs` = `""`)
+
 ### Verflechtungsregeln (`#regeln-dialog`, `regeln.js`)
 - Modaler Dialog aus Schritt 2; Standard über `GET /api/config` → `verflechtungsregeln_standard`
 - `verflechtungsregeln` (Aufbau siehe `core/relations.py`) ist optionales Feld von `POST /api/netzbildung`,

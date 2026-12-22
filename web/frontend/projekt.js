@@ -20,6 +20,7 @@ function projektDaten() {
     anbindungspunkte: state.anbindungspunkte.map((p) => ({ name: p.name, strassenklasse: p.strassenklasse, lon: p.lon, lat: p.lat })),
     netzanpassungRegeln: state.netzanpassungRegeln,
     verflechtungsregeln: state.verflechtungsregeln,
+    verflechtungsanpassungen: state.verflechtungsanpassungen,
     einstellungen: {
       netzanpassungLabel: feld("netzanpassung-label").value,
       mode: document.querySelector('input[name="mode"]:checked').value,
@@ -41,7 +42,8 @@ function projektSignatur() {
 }
 
 function hatInhalt(p) {
-  return p.zentralitaeten.length + p.anbindungspunkte.length + p.netzanpassungRegeln.length + p.ergebnisse.length > 0 || Boolean(p.verflechtungsregeln);
+  return p.zentralitaeten.length + p.anbindungspunkte.length + p.netzanpassungRegeln.length + p.ergebnisse.length > 0 || Boolean(p.verflechtungsregeln) ||
+    Object.keys(p.verflechtungsanpassungen || {}).length > 0;
 }
 
 function pruefeProjekt(p) {
@@ -60,6 +62,7 @@ function uebernehmeProjekt(p) {
   p.anbindungspunkte.forEach((q) => addPoint("anbindungspunkt", q.name, q.strassenklasse, q.lon, q.lat));
   state.netzanpassungRegeln = p.netzanpassungRegeln;
   renderNetzanpassungList();
+  state.verflechtungsanpassungen = { ...(p.verflechtungsanpassungen || {}) };
   uebernehmeRegeln(p.verflechtungsregeln || null); // fehlt in aelteren Projektdateien
 
   const e = p.einstellungen;
