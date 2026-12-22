@@ -43,7 +43,7 @@ function wirkungSignatur() {
 function einflussText(s) {
   if (s === 0) return "Kein Einfluss: Der Widerstand bleibt auf allen Straßen unverändert, die Routen entsprechen dem Nullfall.";
   const p = Math.max(WIRKUNG_MIN_PRIORITY, 1 - s);
-  return `Der Widerstand auf Straßen, die nicht zur Vorrangroute gehören, wird um ${zahlDe((1 / p - 1) * 100, 0)} % erhöht. Die Vorrangroute bleibt unverändert.`;
+  return `Der Widerstand auf Straßen, die nicht zu den Vorrangrouten gehören, wird um ${zahlDe((1 / p - 1) * 100, 0)} % erhöht. Die Vorrangrouten bleiben unverändert.`;
 }
 
 function zeigeEinfluss() {
@@ -56,15 +56,15 @@ function zeigeEinfluss() {
 function wirkungAktualisiert() {
   const anzahlVorrang = vorrangWayIds().length;
   document.getElementById("wirkung-eingang").textContent =
-    `Eingangsmatrix: ${zahlDe(relationen.length)} Relationen · Vorrangnetz: ${zahlDe(anzahlVorrang)} Segmente`;
+    `Eingangsmatrix: ${zahlDe(relationen.length)} Relationen · Vorrangrouten: ${zahlDe(anzahlVorrang)} Segmente`;
   // Grund, falls die Berechnung nicht startbar ist (sonst wirkt der Knopf einfach "kaputt")
   let grund = "";
   if (!wirkungLaeuft) {
     if (kandidaten.length === 0) grund = "Das Ergebnisnetz wird geladen oder wurde nicht übergeben.";
     else if (relationen.length === 0) {
-      grund = "Für dieses Ergebnisnetz liegt keine Eingangsmatrix vor. Bitte die Hauptseite neu laden und dort bei dem Ergebnisnetz erneut auf „★ Vorrangnetz ableiten“ klicken.";
+      grund = "Für dieses Ergebnisnetz liegt keine Eingangsmatrix vor. Bitte die Hauptseite neu laden und dort bei dem Ergebnisnetz erneut auf „Vorrangrouten ableiten“ klicken.";
     } else if (anzahlVorrang === 0) {
-      grund = "Das Vorrangnetz enthält keine Segmente. In Schritt 1 Kriterien lockern oder Segmente aufnehmen.";
+      grund = "Die Vorrangrouten enthalten keine Segmente. In Schritt 1 Kriterien lockern oder Segmente aufnehmen.";
     }
   }
   document.getElementById("wirkung-btn").disabled = !wirkungLaeuft && grund !== "";
@@ -180,7 +180,7 @@ function zeigeWirkung(ergebnis) {
     `<table class="kennzahlen"><tr><th></th><th>Nullfall</th><th>mit Vorrang</th><th>Änderung</th></tr>` +
     `<tr><td>Fahrleistung</td><td>${zahlDe(k.km_nullfall, 1)} km</td><td>${zahlDe(k.km_vorrang, 1)} km</td><td>${vorzeichen(k.km_aenderung_pct)} %</td></tr>` +
     `<tr><td>Fahrzeit</td><td>${zahlDe(k.zeit_nullfall_h, 2)} h</td><td>${zahlDe(k.zeit_vorrang_h, 2)} h</td><td>${vorzeichen(k.zeit_aenderung_pct)} %</td></tr>` +
-    `<tr><td>Anteil Vorrangnetz an der Fahrleistung</td><td>${zahlDe(k.vorrang_anteil_nullfall_pct, 1)} %</td><td>${zahlDe(k.vorrang_anteil_vorrang_pct, 1)} %</td><td>${vorzeichen(anteilDiff)} Pp</td></tr>` +
+    `<tr><td>Anteil Vorrangrouten an der Fahrleistung</td><td>${zahlDe(k.vorrang_anteil_nullfall_pct, 1)} %</td><td>${zahlDe(k.vorrang_anteil_vorrang_pct, 1)} %</td><td>${vorzeichen(anteilDiff)} Pp</td></tr>` +
     `</table>` +
     `<div class="hint" style="margin:6px 0 0">Größter Zeitzuschlag einer Relation: ${vorzeichen(k.max_zeitzuschlag_pct, 0)} %</div>`;
   const v = ergebnis.verlagerung;
@@ -189,17 +189,17 @@ function zeigeWirkung(ergebnis) {
   html +=
     `<div style="margin-top:10px"><strong>Verlagerung im gesamten OSM-Straßennetz</strong></div>` +
     `<table class="kennzahlen"><tr><th>Fahrleistung auf</th><th>Nullfall</th><th>mit Vorrang</th><th>Änderung</th></tr>` +
-    zeile("Vorrangnetz", v.fahrleistung_vorrang_km) +
+    zeile("Vorrangrouten", v.fahrleistung_vorrang_km) +
     zeile("übrigen Straßen", v.fahrleistung_uebrige_km) +
     zeile("sensiblen Straßen (alle)", v.fahrleistung_sensibel_km) +
     `</table>` +
     `<div class="hint" style="margin:6px 0 0">Mehr Relationen auf ${zahlDe(v.laenge_mehr_km, 1)} km Straße, davon ` +
-    `${zahlDe(v.laenge_mehr_ausserhalb_km, 1)} km außerhalb des Vorrangnetzes. Weniger Relationen auf ${zahlDe(v.laenge_weniger_km, 1)} km.</div>`;
+    `${zahlDe(v.laenge_mehr_ausserhalb_km, 1)} km außerhalb der Vorrangrouten. Weniger Relationen auf ${zahlDe(v.laenge_weniger_km, 1)} km.</div>`;
   if (k.fehlgeschlagen) {
     html += `<div class="hint" style="margin:4px 0 0">${zahlDe(k.fehlgeschlagen)} Relationen ohne Route (nicht berücksichtigt).</div>`;
   }
   if (k.relationen_gekuerzte_liste) {
-    html += `<div class="hint" style="margin:4px 0 0">Das Vorrangnetz ist größer als ein GraphHopper-Custom-Model fasst: je Relation wurden die Segmente nahe der Luftlinie berücksichtigt.</div>`;
+    html += `<div class="hint" style="margin:4px 0 0">Die Vorrangrouten sind größer, als ein GraphHopper-Custom-Model fasst: je Relation wurden die Segmente nahe der Luftlinie berücksichtigt.</div>`;
   }
   document.getElementById("wirkung-ergebnis").innerHTML = html;
 
@@ -215,7 +215,7 @@ function zeigeWirkung(ergebnis) {
     `<strong>Relationen je Kante gegenüber dem Nullfall</strong>` +
     (reihenfolge.some((kl) => kl > 0) ? "" : `<div class="hint" style="margin:4px 0">Keine Kante nimmt mehr Relationen auf.</div>`) +
     zeilen.join("") +
-    `<div><span class="stufe" style="background:${FARBEN.vorrang};opacity:.35"></span>Vorrangnetz (Unterlegung)</div>` +
+    `<div><span class="stufe" style="background:${FARBEN.vorrang};opacity:.35"></span>Vorrangrouten (Unterlegung)</div>` +
     `<div><span class="stufe" style="background:${WIRKUNG_FARBE_NETZ}"></span>übriges Straßennetz ohne Fahrten</div>`;
 }
 
@@ -350,9 +350,9 @@ map.on("load", () => {
       .slice(0, 3);
     const block = (p) =>
       `<strong>${[p.name, p.ref].filter(Boolean).join(" / ") || "ohne Namen"}</strong>` +
-      `<br>Nullfall: ${p.n0} · mit Vorrangnetz: ${p.n1} Relationen` +
+      `<br>Nullfall: ${p.n0} · mit Vorrangrouten: ${p.n1} Relationen` +
       `<br>Differenz: <strong>${p.diff > 0 ? "+" : p.diff < 0 ? "−" : ""}${Math.abs(p.diff)}</strong>` +
-      `<br><small>${p.vorrang === true || p.vorrang === "true" ? "Teil des Vorrangnetzes · " : ""}OSM-Way ${p.osm_id}</small>`;
+      `<br><small>${p.vorrang === true || p.vorrang === "true" ? "Teil der Vorrangrouten · " : ""}OSM-Way ${p.osm_id}</small>`;
     popup.setLngLat(e.lngLat).setHTML(treffer.map((f) => block(f.properties)).join("<hr style='margin:6px 0;border:0;border-top:1px solid #ddd'>")).addTo(map);
   });
   map.on("mouseenter", "wirkung-treffer", () => (map.getCanvas().style.cursor = "pointer"));

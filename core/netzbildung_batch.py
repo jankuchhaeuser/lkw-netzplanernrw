@@ -137,6 +137,10 @@ def run(args):
         print("[INFO] Netzanpassung aktiv: {0} Regel(n).".format(len(netzanpassung_regeln)), flush=True)
 
     try:
+        verflechtungsregeln = None
+        if args.verflechtungsregeln:
+            with open(args.verflechtungsregeln, encoding="utf-8") as f:
+                verflechtungsregeln = json.load(f)
         zentralitaeten_gdf = load_layer(args.zentralitaeten, args.zentralitaeten_layer)
         anbindungspunkte_gdf = load_layer(args.anbindungspunkte, args.anbindungspunkte_layer)
         zentralitaeten = gdf_to_records(zentralitaeten_gdf, "hierarchiestufe")
@@ -146,6 +150,7 @@ def run(args):
             include_quell_ziel=args.include_quell_ziel,
             include_binnen=args.include_binnen,
             include_durchgang=args.include_durchgang,
+            regeln=verflechtungsregeln,
         )
     except ValueError as e:
         print("[ERROR] {0}".format(e), file=sys.stderr)
@@ -251,6 +256,8 @@ def parse_args():
     parser.add_argument("--include_quell_ziel", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--include_binnen", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--include_durchgang", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--verflechtungsregeln", type=str, default=None,
+                         help="JSON-Datei mit eigenen Verbindungsregeln (siehe relations.py); ohne Angabe Standard.")
     parser.add_argument("--gh_url", type=str, default="http://localhost:8988")
     parser.add_argument("--profile", type=str, default="truck_40t")
     parser.add_argument("--sensitive_condition", type=str, default="angebaut_sensibel == YES")

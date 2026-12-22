@@ -42,8 +42,8 @@ Frontend wird vom Backend mitgeliefert — `http://localhost:8000` im Browser.
 | Variable | Default | Zweck |
 |---|---|---|
 | `LKW_GH_URL` | `http://localhost:8988` | GraphHopper-Server-URL |
-| `LKW_GH_PROFILE` | `truck_40t` | GraphHopper-Profil, das die Wirkungsanalyse im Vorrangnetz-Fenster (`/api/vorrangnetz/wirkung`) verwendet |
-| `LKW_WAY_ATTRIBUTE_CSV` | `way_attribute.csv` direkt in diesem Repo-Root | Attributtabelle je OSM-Way für die Vorrangnetz-Ableitung (experimentell), erzeugt von `netz_bauen/way_attribute.py` im Projekt `hgv-routing-testing-ground` (Spalten: osm_id, highway, name, ref, len_m, angebaut_sensibel, restriktionsfrei, restriktion, anbaufrei, geom_25832 als WKB-Hex). Ohne die Datei liefern die `/api/vorrangnetz/*`-Endpunkte `503`; alles andere läuft unverändert. Per `.gitignore` ausgeschlossen (≈ 200 MB). |
+| `LKW_GH_PROFILE` | `truck_40t` | GraphHopper-Profil, das die Wirkungsanalyse im Fenster „Vorrangrouten“ (`/api/vorrangnetz/wirkung`) verwendet |
+| `LKW_WAY_ATTRIBUTE_CSV` | `way_attribute.csv` direkt in diesem Repo-Root | Attributtabelle je OSM-Way für die Ableitung der Vorrangrouten (experimentell), erzeugt von `netz_bauen/way_attribute.py` im Projekt `hgv-routing-testing-ground` (Spalten: osm_id, highway, name, ref, len_m, angebaut_sensibel, restriktionsfrei, restriktion, anbaufrei, geom_25832 als WKB-Hex). Ohne die Datei liefern die `/api/vorrangnetz/*`-Endpunkte `503`; alles andere läuft unverändert. Per `.gitignore` ausgeschlossen (≈ 200 MB). |
 | `LKW_OSM_NETWORK_CSV` | `osm_network.csv` direkt in diesem Repo-Root | Postgres-Export (osm_id, geom_25832 als EWKB-Hex, Umfeldnutzungs-Attribute); ohne diese Datei laufen Netzbildung, Verflechtungsmatrix-Vorschau und die verbindungsbezogene Auswertung trotzdem — OSM-Netz-Anzeige, Segmentierung und netzbezogene Auswertung liefern dann `503`. Der Default-Pfad ist relativ zu `web/backend/main.py` berechnet (drei Verzeichnisse nach oben) und muss bei jeder Änderung an der Verzeichnistiefe von `main.py` neu geprüft werden. Die Datei selbst ist per `.gitignore` von Commits ausgeschlossen (210MB, personenbezogene Rohdaten) — nach einem frischen Checkout muss sie manuell hierher kopiert werden. |
 
 ### Bekannte Eigenheit der lokalen Preview-Umgebung
@@ -76,6 +76,7 @@ kein Neuladen.
 - „Beispieldatensatz laden“ holt `beispieldaten/wuppertal.gpkg` (versioniert, Ausnahme in `.gitignore`) und
   importiert es über `/api/import/punkte`; vorhandene Namen werden übersprungen
 - Kartenebenen (OSM-Netz, SEVAS, ALKIS, VG250) als Kasten `#ebenen` oben rechts auf der Karte
+- Jedes Ergebnisnetz behält eine eigene Farbe (`freieNetzFarbe()`), in Karte, Listen und Diagrammen gleich
 - Legende `#netz-legende` unten rechts: Linienstärke = VFS; Farbe nach VFS (ein sichtbares Netz,
   `VFS_FARBEN`) oder je Netz (mehrere), umschaltbar (`farbModus()`)
 - Erfassungsmodus (Innergemeindliche Zentralität / Anbindungspunkt) per
@@ -105,12 +106,30 @@ kein Neuladen.
   OSM-Kanten aufgelöst
 
 ### Auswertung (`#auswertung-ansicht`)
+- Je ausgewähltem Ergebnisnetz eine Spalte: die Website setzt `properties.auswertung_netz` auf den Netznamen.
+  Ohne dieses Feld gruppiert `/api/auswertung/*` wie bisher nach Netzzustand
 - Momentaufnahme; weicht die Auswahl von der ausgewerteten ab, erscheint ein Hinweis mit den zugrunde
   liegenden Netzen und „Neu auswerten“ (keine automatische Neuberechnung)
 - Eigene Netzzustand-Auswahl (`auswertungAuswahl`, ein `Set` von
   Ergebnis-IDs) — unabhängig von den Kartenhäkchen der Ergebnisnetze-Liste
 - Verbindungsbezogen (SAQ-Verteilung) und Netzbezogen (Netz-Kennzahlen),
   je mit Tabelle/Diagramm-Umschaltung und Absolut/Relativ-Umschaltung
+
+### Verflechtungsregeln (`#regeln-dialog`, `regeln.js`)
+- Modaler Dialog aus Schritt 2; Standard über `GET /api/config` → `verflechtungsregeln_standard`
+- `verflechtungsregeln` (Aufbau siehe `core/relations.py`) ist optionales Feld von `POST /api/netzbildung`,
+  `/api/relationen_anzahl` und `/api/verflechtungsmatrix`; `null` = Standard, ungültige Werte → `400`
+- Im Projekt gespeichert; Ergebnisnetze mit eigenen Regeln tragen den Namenszusatz „eigene Regeln“
+
+### Relationen je Strecke (`relationen.js`)
+- Klick auf eine Ergebnislinie (Fangbereich 7 px; OSM-Netz- und Segmentierungsklicks haben Vorrang): nächstes
+  Routensegment suchen, alle sichtbaren Routen innerhalb 2 m um dessen Mitte listen. Rein im Browser
+- Gewählte Verbindung: Layer `relation-hervorhebung`; Schließen des Popups entfernt sie
+
+### Restriktions-Popups (`verkehrszeichen.js`, beide Seiten)
+- `/api/sevas_wfs` liefert `typ`, `wert`, `name`, `osm_id`, `zusatz` (gesetzte `vz_*`-Flags als „1020-30,…“)
+- Vorrangrouten: Zeichen je OSM-Way-ID aus SEVAS (Abfrage ±0,001° um den Zeiger, zwischengespeichert), sonst
+  die Kategorie aus der Way-Tabelle ohne Zeichennummer
 
 ### Import & Export (`#export-ansicht`)
 - Projekt (`projekt.js`): JSON mit `format: "lkw-netzplaner-projekt"`, `version: 1` (Punkte, Netzanpassungen,
@@ -139,13 +158,13 @@ Alle POST-Endpunkte erwarten/liefern JSON, außer wo vermerkt.
 | `POST /api/relationen_anzahl` | Anzahl der Relationen für die Aufwandsanzeige (gleiches Schema wie die Vorschau, kein GraphHopper nötig) |
 | `POST /api/verflechtungsmatrix` | Luftlinien-Vorschau der Relationen vor der Umlegung (Direktimport, kein GraphHopper nötig) |
 | `POST /api/vorrangnetz/kandidaten` | Experimentell. Nimmt kompakte Ergebnisnetz-Features (`vfs`, `osm_way_ids`) und liefert je Way Geometrie und Kriterienwerte (`restriktionsfrei`, `unsensibel`, `anbaufrei`, `hvs`, `vfs`) aus `way_attribute.csv` |
-| `GET /api/vorrangnetz/restriktionen` | Experimentell. Ways mit Restriktion für den Bemessungs-Lkw im Kartenausschnitt (`min_lon`, `min_lat`, `max_lon`, `max_lat`), gedeckelt auf `VORRANG_RESTRIKTIONEN_MAX_FEATURES=5000`; Anzeige im Vorrangnetz-Fenster ab Zoom 11 |
-| `GET /api/vorrangnetz/osm_netz` | Experimentell. Alle restriktionsfreien OSM-Ways im Kartenausschnitt (gleiche Parameter wie `restriktionen`), Parameter `nur_hvs` begrenzt auf Hauptverkehrsstraßen; gedeckelt auf `VORRANG_OSM_NETZ_MAX_FEATURES=8000` (`..._HVS_MAX_FEATURES=15000`); im Vorrangnetz-Fenster ab Zoom 11, unter Zoom 13 nur Hauptverkehrsstraßen, damit sich auch Ways außerhalb des Ergebnisnetzes aufnehmen lassen. Mit `mit_restriktionen=true` auch Ways mit Restriktion (hellgraues Hintergrundnetz im Schritt „2 Wirkung“) |
+| `GET /api/vorrangnetz/restriktionen` | Experimentell. Ways mit Restriktion für den Bemessungs-Lkw im Kartenausschnitt (`min_lon`, `min_lat`, `max_lon`, `max_lat`), gedeckelt auf `VORRANG_RESTRIKTIONEN_MAX_FEATURES=5000`; Anzeige im Fenster „Vorrangrouten“ ab Zoom 11 |
+| `GET /api/vorrangnetz/osm_netz` | Experimentell. Alle restriktionsfreien OSM-Ways im Kartenausschnitt (gleiche Parameter wie `restriktionen`), Parameter `nur_hvs` begrenzt auf Hauptverkehrsstraßen; gedeckelt auf `VORRANG_OSM_NETZ_MAX_FEATURES=8000` (`..._HVS_MAX_FEATURES=15000`); im Fenster „Vorrangrouten“ ab Zoom 11, unter Zoom 13 nur Hauptverkehrsstraßen, damit sich auch Ways außerhalb des Ergebnisnetzes aufnehmen lassen. Mit `mit_restriktionen=true` auch Ways mit Restriktion (hellgraues Hintergrundnetz im Schritt „2 Wirkung“) |
 | `POST /api/vorrangnetz/wirkung` | Experimentell. Body `{relationen:[{von:[lon,lat], bis:[lon,lat]}], vorrang_way_ids:[…], einfluss:0..1}`. Legt die Relationen über GraphHopper zweimal auf das OSM-Netz um (Nullfall und mit Vorrangnetz) und liefert als NDJSON-Stream `progress`-Zeilen, am Ende `result` mit `kennzahlen` (Fahrleistung, Fahrzeit, Anteil Vorrangnetz, geänderte Routen …), `verlagerung` (Fahrleistung in Vorrangnetz, übrigem und sensiblem Netz je `[Nullfall, mit Vorrang]`, Straßenlänge mit mehr/weniger Relationen; über alle befahrenen Ways, nicht nur das Ergebnisnetz) und `geojson` (je befahrenem Way `n0`, `n1`, `diff`, `vorrang`). Die Nullfall-Umlegung wird je Relationsliste zwischengespeichert (`WIRKUNG_NULLFALL_CACHE_MAX`) |
 | `POST /api/vorrangnetz/export_gpkg` | Experimentell. Schreibt alle Kandidaten als GeoPackage (Layer `vorrangnetz` mit Feld `vorrang`/`manuell`, Layer `parameter` mit Quelle, Kriterien, Verknüpfung) |
 | `POST /api/segmentierung` | Zerlegt die übergebenen Ergebnisnetz-Features in einzelne OSM-Kanten mit VFS-/Verkehrsart-/Umfeldnutzungs-Attributen |
-| `POST /api/auswertung/verbindungsbezogen` | SAQ-Verteilung je Netzzustand (braucht kein `osm_network.csv`) |
-| `POST /api/auswertung/netzbezogen` | Netz-Kennzahlen je Netzzustand (Länge, Nutzart je ALKIS-Kategorie ohne Friedhof, Einwohner, Unfälle, Luftmessstellen) |
+| `POST /api/auswertung/verbindungsbezogen` | SAQ-Verteilung je Netz (braucht kein `osm_network.csv`) |
+| `POST /api/auswertung/netzbezogen` | Netz-Kennzahlen je Netz (Länge, Nutzart je ALKIS-Kategorie ohne Friedhof, Einwohner, Unfälle, Luftmessstellen) |
 | `POST /api/export/gpkg` | Ergebnisnetze als GeoPackage (ein Layer `ergebnisnetze`); optionaler freier Dateiname (`dateiname`, serverseitig saniert, siehe Design-Entscheidungen) |
 | `POST /api/export/punkte` | Zentralitäten/Anbindungspunkte als GeoPackage (Layer `zentralitaeten`/`anbindungspunkte`); optionaler freier Dateiname (`dateiname`, wie oben) |
 | `POST /api/import/punkte` (multipart) | Liest eine solche GeoPackage-Datei zurück |
@@ -159,12 +178,12 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
 
 ## Design-Entscheidungen (nicht aus dem Code allein ersichtlich)
 
-- **Vorrangnetz (experimentell, eigene Seite `vorrangnetz.html`/`vorrangnetz.js`)**:
-  Der grüne Knopf „★ Vorrangnetz ableiten“ unter jedem Ergebnisnetz übergibt ein Ergebnisnetz per
+- **Vorrangrouten (experimentell, eigene Seite `vorrangnetz.html`/`vorrangnetz.js`)**:
+  Der grüne Knopf „Vorrangrouten ableiten“ unter jedem Ergebnisnetz übergibt ein Ergebnisnetz per
   `localStorage` (Schlüssel `lkw_vorrang_uebergabe`, je Way nur die höchste
   VFS, keine Geometrien) und öffnet die Seite in einem eigenen Fenster. Die
   Grundbedingung ist immer **restriktionsfrei**: Ways mit Restriktion gehören nie
-  zum Vorrangnetz und lassen sich auch von Hand nicht aufnehmen. Die
+  zu den Vorrangrouten und lassen sich auch von Hand nicht aufnehmen. Die
   wählbaren Kriterien (Unsensibel, Anbaufrei, Hauptverkehrsstraße, je ein Haken für VFS I, II, III; mehrere VFS-Haken gelten untereinander als ODER, da ein Way genau eine VFS hat)
   werden im Frontend mit **UND** verknüpft (mehr Haken = kleineres Netz; ohne
   Haken sind alle restriktionsfreien Ways des Ergebnisnetzes markiert).
@@ -173,18 +192,18 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   (`VFS_BREITE` in `vorrangnetz.js`, identisch zu `VFS_LINE_WIDTH_PX` in
   `app.js`). Die Restriktionen (rot, wie `SEVAS_FARBE` in `app.js`; „manuell entfernt“ ist daher orange) kommen aus einem beim
   Start gebauten GeoDataFrame nur der Ways mit Restriktion.
-  **Aufbau des Fensters** wie auf der Hauptseite: drei Schritte als Akkordeon (1 Vorrangnetz, 2 Wirkung,
+  **Aufbau des Fensters** wie auf der Hauptseite: drei Schritte als Akkordeon (1 Vorrangrouten, 2 Wirkung,
 3 Export), Kartenebenen und Legende als Kästen auf der Karte; der offene Schritt bestimmt die Kartendarstellung.
 
 **Wirkung auf die Navigation (Schritt „2 Wirkung“, `vorrangnetz_wirkung.js`)**:
   Die Eingangsmatrix kommt aus dem Ergebnisnetz (Start und Ziel je Route,
   `relationen` in der `localStorage`-Übergabe). Der Regler „Einfluss“ (0 bis 1)
-  setzt die GraphHopper-**Priority der Kanten außerhalb des Vorrangnetzes** auf
+  setzt die GraphHopper-**Priority der Kanten außerhalb der Vorrangrouten** auf
   `max(0,05; 1 − Einfluss)`; Vorrang-Ways behalten Priority 1. GraphHopper
   teilt die Fahrzeit der Kante durch die Priority (`weight = Distanz /
   (Geschwindigkeit · Priority) + Distanz · distance_influence`), 0,25 heißt also
   vierfachen Widerstand. Die Mindest-Priority 0,05 verhindert, dass Start und
-  Ziel abseits des Vorrangnetzes unerreichbar werden (Priority 0 sperrt die
+  Ziel abseits der Vorrangrouten unerreichbar werden (Priority 0 sperrt die
   Kante). Einfluss 0 entspricht dem Nullfall. Das Custom Model enthält die
   Vorrang-Ways als `osm_way_id`-Bedingungen (`if`/`else_if`-Blöcke zu je 150
   Termen, dann `else` mit der Priority). Grenzen von GraphHopper: ein Custom
@@ -195,7 +214,7 @@ Parameter nicht in unbeteiligte Endpunkte zu tragen).
   Relation nur die Vorrang-Ways nahe ihrer Luftlinie (`relationen_gekuerzte_liste`
   in den Kennzahlen, Hinweis im Fenster). Kantenfarbe: Differenz der Relationen
   je Way in vier Klassen je Seite (Zunahme rot, Abnahme blau, unverändert grau,
-  Klassenbreite `ceil(max|Differenz| / 4)`), das Vorrangnetz ist grün
+  Klassenbreite `ceil(max|Differenz| / 4)`), die Vorrangrouten sind grün
   unterlegt. **Standardwert 0,25**
   (Priority 0,75, Widerstand +33 %), vom Nutzer festgelegt, keine Ableitung aus
   Anbieterangaben. Zum Vergleich: PTV xServer hinterlegt für „Preferred Routes“

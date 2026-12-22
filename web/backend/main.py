@@ -52,7 +52,7 @@ FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 # relations.py ist bewusst frei von geopandas/pandas (siehe dortiger Docstring),
 # genau damit es -- wie hier -- ohne Subprozess direkt importiert werden kann.
 sys.path.insert(0, str(CORE_DIR))
-from relations import build_verflechtungsmatrix  # noqa: E402
+from relations import build_verflechtungsmatrix, pruefe_regeln, standard_regeln  # noqa: E402
 
 # Spaeter (zentrales Hosting) per Umgebungsvariable auf den echten Server
 # zeigen; Default deckt sich mit dem Plugin-Default fuer den lokalen Fall.
@@ -240,6 +240,7 @@ class NetzbildungRequest(BaseModel):
     include_durchgang: bool = True
     netzanpassung_regeln: list[NetzanpassungRegel] = []
     netzanpassung_label: Optional[str] = None
+    verflechtungsregeln: Optional[dict] = None  # None = Standard nach Dissertation
 
 
 _osm_network_gdf = None  # lazy-geladenes GeoDataFrame, siehe lifespan()
@@ -387,6 +388,7 @@ def config():
         "saq_options": SAQ_OPTIONS,
         "netzanpassung_aktionen": NETZANPASSUNG_AKTIONEN,
         "netzanpassung_aktionen_mit_wert": sorted(NETZANPASSUNG_AKTIONEN_MIT_WERT),
+        "verflechtungsregeln_standard": standard_regeln(),
     }
 
 
@@ -430,10 +432,15 @@ def sevas_wfs(min_lon: float, min_lat: float, max_lon: float, max_lat: float):
         return JSONResponse({"type": "FeatureCollection", "features": [], "truncated": False})
 
     truncated = len(gdf) >= SEVAS_MAX_FEATURES
-    # Nur die im Hover-Popup gezeigten Felder (VZ-Typ, Wert, Bezeichnung) --
-    # der Dienst liefert daneben ~25 vz_*-Flags und Verwaltungsfelder
-    # (gemeinde/kreis/regbezirk), die die Antwort unnoetig aufblaehen wuerden.
-    spalten = [c for c in ("typ", "wert", "name", "geometry") if c in gdf.columns]
+    # Nur die im Popup gebrauchten Felder. Die gesetzten vz_*-Flags
+    # (Zusatzzeichen) werden zu einer Liste "1020-30,1026-35" zusammengefasst;
+    # Verwaltungsfelder (gemeinde/kreis/regbezirk) entfallen.
+    flags = [c for c in gdf.columns if c.startswith("vz_")]
+    gdf["zusatz"] = [
+        ",".join(f[3:].replace("_", "-") for f in flags if str(werte[f]).lower() == "true")
+        for _, werte in gdf[flags].iterrows()
+    ]
+    spalten = [c for c in ("typ", "wert", "name", "osm_id", "zusatz", "geometry") if c in gdf.columns]
     geojson = json.loads(gdf[spalten].to_json())
     geojson["truncated"] = truncated
     return JSONResponse(geojson)
@@ -583,6 +590,23 @@ def _netzzustand_sortkey(label):
     """Portiert aus auswertung_dialog.py::_netzzustand_sortkey -- Nullfall
     immer zuerst, danach alphabetisch."""
     return (0, "") if label == "Nullfall" else (1, label)
+
+
+def _spalte_von_properties(props):
+    """Spalte der Auswertung: das Netz, falls die Website es benennt
+    (auswertung_netz, je ausgewaehltem Ergebnisnetz), sonst der Netzzustand."""
+    netzzustand = _netzzustand_von_properties(props)
+    if netzzustand is None:
+        return None
+    return props.get("auswertung_netz") or netzzustand
+
+
+def _spalten_reihenfolge(gruppen, features):
+    """Benannte Netze bleiben in der Reihenfolge der Anfrage (= Ergebnisliste),
+    reine Netzzustaende werden wie bisher sortiert."""
+    if any((f.get("properties") or {}).get("auswertung_netz") for f in features):
+        return list(gruppen)
+    return sorted(gruppen, key=_netzzustand_sortkey)
 
 
 @app.post("/api/segmentierung")
@@ -855,13 +879,13 @@ async def import_punkte(datei: UploadFile = File(...)):
 @app.post("/api/auswertung/verbindungsbezogen")
 def auswertung_verbindungsbezogen(req: SegmentierungRequest):
     """Portiert aus auswertung_dialog.py::_saq_verteilung -- Verteilung der
-    SAQ-Stufen (saq_ll_geschw) je Netzzustand. Braucht kein osm_network_gdf,
+    SAQ-Stufen (saq_ll_geschw) je Netz bzw. Netzzustand. Braucht kein osm_network_gdf,
     daher (anders als Netzsegmentierung/Netzbezogen) kein 503-Guard."""
     counts = {}
     totals = {}
     for feature in req.features:
         props = feature.get("properties") or {}
-        netzzustand = _netzzustand_von_properties(props)
+        netzzustand = _spalte_von_properties(props)
         if netzzustand is None:
             continue
         counts.setdefault(netzzustand, {g: 0 for g in SAQ_GRADES})
@@ -870,7 +894,7 @@ def auswertung_verbindungsbezogen(req: SegmentierungRequest):
         if grade in SAQ_GRADES:
             counts[netzzustand][grade] += 1
 
-    netzzustaende = sorted(counts.keys(), key=_netzzustand_sortkey)
+    netzzustaende = _spalten_reihenfolge(counts, req.features)
 
     # Absolut: reine Anzahl je SAQ-Stufe. Relativ: dieselben Zahlen als Anteil
     # (relative Haeufigkeit) an der Gesamtzahl des jeweiligen Netzzustands --
@@ -934,13 +958,13 @@ def auswertung_netzbezogen(req: SegmentierungRequest):
     way_ids_by_netzzustand = {}
     for feature in req.features:
         props = feature.get("properties") or {}
-        netzzustand = _netzzustand_von_properties(props)
+        netzzustand = _spalte_von_properties(props)
         if netzzustand is None:
             continue
         way_ids = props.get("osm_way_ids") or []
         way_ids_by_netzzustand.setdefault(netzzustand, set()).update(int(w) for w in way_ids)
 
-    netzzustaende = sorted(way_ids_by_netzzustand.keys(), key=_netzzustand_sortkey)
+    netzzustaende = _spalten_reihenfolge(way_ids_by_netzzustand, req.features)
 
     kennzahlen = {}
     for nz in netzzustaende:
@@ -1091,6 +1115,10 @@ def netzbildung(req: NetzbildungRequest):
         raise HTTPException(400, "vorgabe_saq ist bei mode=planfall erforderlich.")
     if not (req.include_quell_ziel or req.include_binnen or req.include_durchgang):
         raise HTTPException(400, "Mindestens eine Verkehrsart muss aktiv sein.")
+    try:
+        pruefe_regeln(req.verflechtungsregeln)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
     def _stream():
         # Das komplette Temp-Verzeichnis (inkl. Ergebnisdatei-Lesen) muss
@@ -1136,6 +1164,12 @@ def netzbildung(req: NetzbildungRequest):
             # selbst aus einer QGIS/OSGeo4W-Shell heraus gestartet wird, wuerden
             # vererbte PYTHONHOME/PYTHONPATH die site-Initialisierung des
             # Subprozesses zum Absturz bringen.
+            if req.verflechtungsregeln:
+                verflechtungsregeln_path = tmpdir / "verflechtungsregeln.json"
+                with open(verflechtungsregeln_path, "w", encoding="utf-8") as f:
+                    json.dump(req.verflechtungsregeln, f)
+                cmd += ["--verflechtungsregeln", str(verflechtungsregeln_path)]
+
             env = os.environ.copy()
             env.pop("PYTHONHOME", None)
             env.pop("PYTHONPATH", None)
@@ -1185,18 +1219,23 @@ class VerflechtungsmatrixRequest(BaseModel):
     include_quell_ziel: bool = True
     include_binnen: bool = True
     include_durchgang: bool = True
+    verflechtungsregeln: Optional[dict] = None
 
 
 @app.post("/api/relationen_anzahl")
 def relationen_anzahl(req: VerflechtungsmatrixRequest):
     """Anzahl der Relationen, die "Berechnen" routen wuerde (Aufwandsanzeige)."""
     punkte = lambda liste: [{**p.model_dump(), "id": i} for i, p in enumerate(liste, start=1)]
-    relations = build_verflechtungsmatrix(
-        punkte(req.zentralitaeten), punkte(req.anbindungspunkte),
-        include_quell_ziel=req.include_quell_ziel,
-        include_binnen=req.include_binnen,
-        include_durchgang=req.include_durchgang,
-    )
+    try:
+        relations = build_verflechtungsmatrix(
+            punkte(req.zentralitaeten), punkte(req.anbindungspunkte),
+            include_quell_ziel=req.include_quell_ziel,
+            include_binnen=req.include_binnen,
+            include_durchgang=req.include_durchgang,
+            regeln=req.verflechtungsregeln,
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     return {"anzahl": len(relations)}
 
 
@@ -1228,6 +1267,7 @@ def verflechtungsmatrix(req: VerflechtungsmatrixRequest):
             include_quell_ziel=req.include_quell_ziel,
             include_binnen=req.include_binnen,
             include_durchgang=req.include_durchgang,
+            regeln=req.verflechtungsregeln,
         )
     except ValueError as e:
         raise HTTPException(400, str(e))
@@ -1575,7 +1615,7 @@ def vorrangnetz_wirkung(req: WirkungRequest):
         raise HTTPException(400, "Zu viele Relationen ({0}, maximal {1}).".format(len(req.relationen), WIRKUNG_MAX_RELATIONEN))
     vorrang_ids = np.unique(np.asarray([i for i in req.vorrang_way_ids if i in _way_gdf.index], dtype=np.int64))
     if len(vorrang_ids) == 0 and req.einfluss > 0:
-        raise HTTPException(400, "Das Vorrangnetz enthält keine Segmente.")
+        raise HTTPException(400, "Die Vorrangrouten enthalten keine Segmente.")
 
     relationen = req.relationen
     priority = _wirkung_priority(req.einfluss)

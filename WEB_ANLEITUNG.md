@@ -30,15 +30,30 @@ Verbindungen ab.
 ## 3. Die drei Ansichten
 
 Oben im Panel wechselst du zwischen **Hauptseite**, **Auswertung** und
+**Verflechtungsregeln** (Schritt 2): "Verflechtungsregeln anpassen" öffnet ein Fenster mit je einer Tabelle für
+Quell-/Ziel-, Binnen- und Durchgangsverkehre. Jede Zelle legt fest, ob eine Paarung verbunden wird und mit welcher
+VFS ("–" = keine Verbindung). Vorbelegt ist der Standard der Dissertation, dort mit Begründung; Abweichungen sind
+farbig markiert. Ergebnisse mit eigenen Regeln heißen in der Liste "… – eigene Regeln". Die Regeln werden mit dem
+Projekt gespeichert.
+
+**Warum liegt eine Straße im Netz?** Ein Klick auf eine Strecke eines sichtbaren Ergebnisnetzes listet alle
+Verbindungen, die darüber laufen (je Netz, mit Verkehrsart, VFS und SAQ, höchste VFS zuerst). Ein Klick auf
+eine Verbindung hebt ihre Route hervor. Wer an dieser Stelle doch einen Punkt setzen will, nutzt den Link unten
+im Fenster.
+
+**Restriktionen:** Zeigen oder Klicken auf eine rote Strecke nennt das Verkehrszeichen (Piktogramm, Nummer,
+Bedeutung, Zusatzzeichen), auf der Hauptseite (Ebene "SEVAS Lkw-Restriktionen") und bei den Vorrangrouten
+gleich. Liegt zu einer Strecke kein Zeichen in SEVAS vor, steht dort nur die Art der Beschränkung.
+
 **Import & Export** — alle drei greifen auf denselben Stand zu (Punkte, Ergebnisnetze).
 
 **Projekt** (oben unter "Import & Export"): Der Stand (Punkte, Netzanpassungen, Einstellungen, Ergebnisnetze)
 wird in diesem Browser zwischengespeichert und nach dem Neuladen wiederhergestellt. "Projekt speichern" legt
 ihn als `.json`-Datei ab, "Projekt laden" ersetzt den aktuellen Stand durch eine solche Datei, "Neues Projekt"
 (zweimal klicken) verwirft ihn. Nicht enthalten sind Segmentierung, Auswertungstabellen und Handänderungen im
-Vorrangnetz-Fenster.
+Fenster „Vorrangrouten“.
 
-Die **Auswertung** ist eine Momentaufnahme. Ändert sich die Auswahl der Netze, steht dort, auf welchen Netzen
+Die **Auswertung** zeigt je ausgewähltem Netz eine eigene Spalte und ist eine Momentaufnahme. Ändert sich die Auswahl der Netze, steht dort, auf welchen Netzen
 die angezeigten Zahlen beruhen; "Neu auswerten" aktualisiert sie. Nach einem Import zoomt die Karte auf die
 Punkte.
 
@@ -174,7 +189,7 @@ machen.
 
 Die Legende **Ergebnisnetz** unten rechts auf der Karte erklärt die Linien: Die Stärke zeigt die
 Verbindungsfunktionsstufe. Die Farbe zeigt bei einem sichtbaren Netz ebenfalls die Stufe (Blau, dunkel =
-höher), bei mehreren Netzen das jeweilige Netz; "Farbe: Stufe" und "Farbe: Netz" schalten um.
+höher), bei mehreren Netzen das jeweilige Netz (jedes Netz hat eine eigene Farbe, dieselbe wie in den Diagrammen); "Farbe: Stufe" und "Farbe: Netz" schalten um.
 
 Über dem "Berechnen"-Button steht vorab der Aufwand (Anzahl der Relationen).
 Ab dem zweiten Lauf je Modus kommt eine geschätzte Dauer aus dem letzten Lauf
@@ -200,13 +215,13 @@ Auswertung", welche Ergebnisnetze in die Auswertung einfließen sollen —
 unabhängig von den Kartenhäkchen auf der Hauptseite. Für einen paarweisen
 Vergleich genau zwei auswählen, es sind aber auch mehr möglich.
 
-- **Verbindungsbezogen**: SAQ-Verteilung je Netzzustand.
-- **Netzbezogen**: Netz-Kennzahlen je Netzzustand (Länge, sensibles Netz,
+- **Verbindungsbezogen**: SAQ-Verteilung je Netz.
+- **Netzbezogen**: Netz-Kennzahlen je Netz (Länge, sensibles Netz,
   Nutzart je ALKIS-Kategorie, Einwohner, Lärmpunkte, Lkw-Unfälle,
   Luftmessstellen). Braucht `osm_network.csv`.
 
 Jeweils per "Auswertung anzeigen" als Momentaufnahme berechnet — eine
-spätere Änderung der Netzzustand-Auswahl aktualisiert die Anzeige NICHT
+spätere Änderung der Netzauswahl aktualisiert die Anzeige NICHT
 automatisch, dafür erneut klicken. Tabelle/Diagramm und Absolut/Relativ %
 sind unabhängig voneinander umschaltbar.
 
@@ -228,12 +243,12 @@ sind unabhängig voneinander umschaltbar.
   ausgewählten), im zuletzt in der Auswertung gewählten Modus
   (Absolut/Relativ %).
 
-## Vorrangnetz ableiten (experimentell)
+## Vorrangrouten ableiten (experimentell)
 
-Unter jedem Ergebnisnetz in der Liste steht der grüne Knopf „★ Vorrangnetz ableiten“. Ein Klick darauf öffnet
-ein eigenes Fenster, in dem aus diesem Netz ein Vorrangnetz abgeleitet wird:
+Unter jedem Ergebnisnetz in der Liste steht der grüne Knopf „Vorrangrouten ableiten“. Ein Klick darauf öffnet
+ein eigenes Fenster, in dem aus diesem Netz Vorrangrouten abgeleitet werden:
 
-1. Das Vorrangnetz ist immer *restriktionsfrei*: Strecken mit
+1. Vorrangrouten sind immer *restriktionsfrei*: Strecken mit
    Lkw-Durchfahrtsbeschränkungen sowie allgemeinen Durchfahrtsbeschränkungen
    gehören nie dazu. Diese Restriktionen (SEVAS/OSM) werden
    rot eingeblendet, ab Zoomstufe 11 (abschaltbar).
@@ -252,30 +267,30 @@ ein eigenes Fenster, in dem aus diesem Netz ein Vorrangnetz abgeleitet wird:
    Hauptverkehrsstraßen) und ist anklickbar; ein weiterer Klick nimmt
    das Segment wieder heraus.
 4. Unter „Export“ als GeoPackage speichern. Das Feld `vorrang` trennt das
-   Vorrangnetz vom Rest des Ergebnisnetzes, `manuell` zeigt Handänderungen.
+   Vorrangrouten vom Rest des Ergebnisnetzes, `manuell` zeigt Handänderungen.
 
 ### Wirkung auf die Navigation
 
-Das Fenster ist wie die Hauptseite in Schritte gegliedert (**1 Vorrangnetz**, **2 Wirkung**, **3 Export**);
-Kartenebenen und Legende liegen auf der Karte. In Schritt **2 Wirkung** lässt sich untersuchen, wie sich das Vorrangnetz auf die Routenwahl in einer
+Das Fenster ist wie die Hauptseite in Schritte gegliedert (**1 Vorrangrouten**, **2 Wirkung**, **3 Export**);
+Kartenebenen und Legende liegen auf der Karte. In Schritt **2 Wirkung** lässt sich untersuchen, wie sich die Vorrangrouten auf die Routenwahl in einer
 Navigationssoftware auswirken kann:
 
 1. Die Relationen des Ergebnisnetzes (Eingangsmatrix) werden auf das OSM-Straßennetz umgelegt, einmal ohne
-   Vorrangnetz (Nullfall) und einmal mit Vorrangnetz.
-2. Der Regler „Einfluss des Vorrangnetzes auf das Routing“ (0 bis 1) legt fest, wie stark das übrige Netz
+   Vorrangrouten (Nullfall) und einmal mit Vorrangrouten.
+2. Der Regler „Einfluss der Vorrangrouten auf das Routing“ (0 bis 1) legt fest, wie stark das übrige Netz
    gemieden wird. Standardwert ist 0,25: Der Widerstand auf Straßen außerhalb der Vorrangroute wird um 33 %
    erhöht. „übernehmen“ setzt den Standardwert. Unter „Verlagerung im gesamten OSM-Straßennetz“ steht, wie sich
-   die Fahrleistung zwischen Vorrangnetz, übrigen und sensiblen Straßen verschiebt. Die Eingangsmatrix enthält
+   die Fahrleistung zwischen Vorrangrouten, übrigen und sensiblen Straßen verschiebt. Die Eingangsmatrix enthält
    keine Fahrtenanzahl je Relation; jede Relation wird einmal umgelegt. Straßen ohne Fahrten sind in der
    Karte hellgrau (ab Zoomstufe 11, unter 13 nur Hauptverkehrsstraßen).
 3. „Wirkung berechnen“ startet die Umlegung (abbrechbar). Die Kantenfarbe zeigt, ob eine Kante gegenüber dem
    Nullfall mehr (rot) oder weniger Relationen (blau) aufnimmt; ein Klick auf eine Kante nennt die Zahlen. Das
-   Vorrangnetz ist grün unterlegt. Die Tabelle zeigt Fahrleistung, Fahrzeit und den Anteil des Vorrangnetzes an
-   der Fahrleistung. Ändert sich das Vorrangnetz oder der Regler, erscheint der Hinweis, neu zu berechnen.
+   Vorrangrouten sind grün unterlegt. Die Tabelle zeigt Fahrleistung, Fahrzeit und den Anteil der Vorrangrouten an
+   der Fahrleistung. Ändern sich die Vorrangrouten oder der Regler, erscheint der Hinweis, neu zu berechnen.
 
-Hinweis: Wie stark ein Vorrangnetz tatsächlich berücksichtigt wird, hängt von der Implementierung des
+Hinweis: Wie stark Vorrangrouten tatsächlich berücksichtigt werden, hängt von der Implementierung des
 jeweiligen Navigationsanbieters ab. Die Berechnung ist keine Prognose für ein bestimmtes Produkt. Je nach
-Nutzerdichte kann das Vorrangnetz zusätzlichen Verkehr aufnehmen müssen; eine begleitende Evaluation der
+Nutzerdichte können die Vorrangrouten zusätzlichen Verkehr aufnehmen müssen; eine begleitende Evaluation der
 Verlagerungswirkung wird empfohlen.
 
 Voraussetzung ist die Datei `way_attribute.csv` im Projektordner.

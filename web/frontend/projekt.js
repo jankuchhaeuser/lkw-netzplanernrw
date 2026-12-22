@@ -19,6 +19,7 @@ function projektDaten() {
     zentralitaeten: state.zentralitaeten.map((p) => ({ name: p.name, hierarchiestufe: p.hierarchiestufe, lon: p.lon, lat: p.lat })),
     anbindungspunkte: state.anbindungspunkte.map((p) => ({ name: p.name, strassenklasse: p.strassenklasse, lon: p.lon, lat: p.lat })),
     netzanpassungRegeln: state.netzanpassungRegeln,
+    verflechtungsregeln: state.verflechtungsregeln,
     einstellungen: {
       netzanpassungLabel: feld("netzanpassung-label").value,
       mode: document.querySelector('input[name="mode"]:checked').value,
@@ -40,7 +41,7 @@ function projektSignatur() {
 }
 
 function hatInhalt(p) {
-  return p.zentralitaeten.length + p.anbindungspunkte.length + p.netzanpassungRegeln.length + p.ergebnisse.length > 0;
+  return p.zentralitaeten.length + p.anbindungspunkte.length + p.netzanpassungRegeln.length + p.ergebnisse.length > 0 || Boolean(p.verflechtungsregeln);
 }
 
 function pruefeProjekt(p) {
@@ -59,6 +60,7 @@ function uebernehmeProjekt(p) {
   p.anbindungspunkte.forEach((q) => addPoint("anbindungspunkt", q.name, q.strassenklasse, q.lon, q.lat));
   state.netzanpassungRegeln = p.netzanpassungRegeln;
   renderNetzanpassungList();
+  uebernehmeRegeln(p.verflechtungsregeln || null); // fehlt in aelteren Projektdateien
 
   const e = p.einstellungen;
   feld("netzanpassung-label").value = e.netzanpassungLabel;
@@ -71,6 +73,7 @@ function uebernehmeProjekt(p) {
   mode.dispatchEvent(new Event("change"));
 
   state.ergebnisse = p.ergebnisse;
+  vereinheitlicheNetzFarben(state.ergebnisse);
   p.auswertungAuswahl.forEach((id) => auswertungAuswahl.add(id));
   ergebnisIdCounter = p.zaehler.ergebnis;
   ergebnisLaufCounter = p.zaehler.lauf;

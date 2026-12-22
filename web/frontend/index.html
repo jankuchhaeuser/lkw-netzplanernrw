@@ -70,9 +70,22 @@
   .auswertung-row table { border-collapse: collapse; min-width: 100%; font-size: 11px; }
   .auswertung-row th, .auswertung-row td { border: 1px solid #ddd; padding: 2px 4px; text-align: right; white-space: nowrap; }
   .auswertung-row th:first-child, .auswertung-row td:first-child { text-align: left; }
+  /* je Netz eine Spalte: Koepfe umbrechen, breite Tabellen seitlich scrollen */
+  .auswertung-row th { white-space: normal; vertical-align: bottom; min-width: 64px; }
+  [id$="-table"] { overflow-x: auto; }
   .auswertung-veraltet { color: #a15c00; font-size: 12px; margin: 6px 0 0; }
   .auswertung-veraltet button.link { display: inline; width: auto; margin: 0; padding: 0; border: none; background: none;
     color: #0b5cad; text-decoration: underline; font-size: inherit; cursor: pointer; }
+  .relationen-popup { width: 280px; font-size: 12px; }
+  .relationen-liste { max-height: 260px; overflow-y: auto; margin-top: 6px; }
+  .relationen-netz { font-weight: 600; margin: 6px 0 2px; display: flex; gap: 6px; align-items: center; }
+  .relationen-liste button { display: block; width: 100%; text-align: left; border: none; border-bottom: 1px solid #eee;
+    background: none; padding: 4px 2px; margin: 0; cursor: pointer; font-size: 12px; }
+  .relationen-liste button:hover { background: #f2f2f2; }
+  .relationen-liste button.aktiv { background: #e8e8e8; box-shadow: inset 3px 0 0 #111; padding-left: 6px; }
+  .relationen-liste small { display: block; color: #666; }
+  .relationen-popup .relationen-erfassen { border: none; background: none; padding: 0; margin-top: 8px; color: #0b5cad;
+    text-decoration: underline; cursor: pointer; font-size: 11px; }
   .modus-toggle { display: flex; gap: 4px; margin-top: 4px; }
   .modus-toggle button { flex: 1; width: auto; margin-top: 0; padding: 4px; font-size: 11px; background: #eee; }
   .modus-toggle button.modus-aktiv { background: #333; color: #fff; }
@@ -107,7 +120,21 @@
   #berechnen-fortschritt-balken { height: 100%; width: 0%; background: #333; transition: width 0.2s ease-out; }
   #ergebnisnetze-gpkg-btn { width: 100%; padding: 6px; margin-top: 6px; cursor: pointer; }
   .auswertung-row input[type="text"] { width: 100%; box-sizing: border-box; margin: 4px 0; padding: 4px; }
-  #verflechtungsmatrix-btn { width: 100%; padding: 6px; margin-top: 8px; cursor: pointer; }
+  #verflechtungsmatrix-btn, #regeln-btn { width: 100%; padding: 6px; margin-top: 8px; cursor: pointer; }
+  #regeln-dialog { width: min(640px, 92vw); max-height: 88vh; padding: 0 20px; border: 1px solid #999; border-radius: 6px;
+    font-size: 13px; line-height: 1.45; box-shadow: 0 8px 30px rgba(0,0,0,.25); }
+  #regeln-dialog::backdrop { background: rgba(0,0,0,.35); }
+  #regeln-dialog h4 { margin: 18px 0 6px; }
+  #regeln-dialog p { margin: 6px 0; }
+  #regeln-dialog table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; }
+  #regeln-dialog th, #regeln-dialog td { border: 1px solid #ddd; padding: 3px 4px; text-align: center; }
+  #regeln-dialog th:first-child { text-align: left; width: 110px; }
+  #regeln-dialog select { width: 100%; margin: 0; }
+  #regeln-dialog select.geaendert { background: #ffe9b3; border-color: #a15c00; }
+  .regeln-knoepfe { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 10px 0; margin-top: 12px;
+    background: #fff; border-top: 1px solid #ddd; }
+  .regeln-knoepfe span { flex: 1; }
+  .regeln-knoepfe button { width: auto; margin: 0; padding: 6px 12px; cursor: pointer; }
   #status { margin-top: 10px; font-size: 12px; white-space: pre-wrap; position: sticky; bottom: -12px;
     background: #fafafa; }
   #status:not(:empty) { padding: 6px 0; }
@@ -225,6 +252,9 @@
         <label><input type="checkbox" id="include-durchgang" checked /> Durchgangsverkehr</label>
       </fieldset>
 
+      <button type="button" id="regeln-btn">Verflechtungsregeln anpassen</button>
+      <p class="hint" id="regeln-hint">Standard nach Dissertation.</p>
+
       <button type="button" id="verflechtungsmatrix-btn">Verflechtungsmatrix anzeigen</button>
       <p class="hint" id="verflechtungsmatrix-hint"></p>
 
@@ -275,10 +305,10 @@
 
     <div id="auswertung-ansicht" style="display: none">
       <h3>Auswertung</h3>
-      <p class="hint">Momentaufnahme der unten ausgewählten Netzzustände zum Zeitpunkt des Klicks "Auswertung anzeigen" -- wird bei späterer Änderung der Auswahl NICHT automatisch neu berechnet.</p>
+      <p class="hint">Momentaufnahme der unten ausgewählten Netze, je Netz eine Spalte, zum Zeitpunkt des Klicks "Auswertung anzeigen" -- wird bei späterer Änderung der Auswahl NICHT automatisch neu berechnet.</p>
 
       <div id="auswertung-auswahl-row" class="auswertung-row">
-        <strong>Netzzustände für die Auswertung</strong>
+        <strong>Netze für die Auswertung</strong>
         <p class="hint">Unabhängig von den Kartenhäkchen bei "Ergebnisnetze" oben. Für einen paarweisen Vergleich genau zwei auswählen.</p>
         <ul class="point-list" id="auswertung-auswahl-list"></ul>
       </div>
@@ -334,13 +364,12 @@
           <li>Für jede Verbindung wird eine <b>Route</b> berechnet.</li>
           <li>Die Routen werden zu einem <b>Netz</b> überlagert und bewertet.</li>
         </ol>
-        <p>Die Methodik der Netzbildung stammt aus der Dissertation von Jan Kuchhäuser: Kuchhäuser, Jan (2026): Modellgestütztes Netzplanungsverfahren für Lkw-Verkehre in Städten. Dissertation, Bergische Universität Wuppertal.</p>
       </details>
       <details>
         <summary>Vorgehen</summary>
         <ol>
           <li><b>Quellen und Ziele erfassen:</b> Zentralitäten und Anbindungspunkte per Klick auf die Karte setzen, unter "Import &amp; Export" als Datei importieren oder zum Ausprobieren den Beispieldatensatz laden.</li>
-          <li><b>Berechnen:</b> Verkehrsarten und Nullfall oder Planfall wählen, beim Planfall die Ziel-Angebotsqualität.</li>
+          <li><b>Berechnen:</b> Verkehrsarten und Nullfall oder Planfall wählen, beim Planfall die Ziel-Angebotsqualität. Welche Punkte wie verbunden werden, steht unter "Verflechtungsregeln anpassen".</li>
           <li><b>Netz anpassen</b> (optional): einzelne Strecken sperren oder ändern und erneut berechnen.</li>
           <li><b>Auswertung:</b> Netze ein- und ausblenden und vergleichen, unter "Auswertung" Kennzahlen ansehen, unter "Import &amp; Export" speichern.</li>
         </ol>
@@ -399,6 +428,7 @@
         <ul>
           <li><b>Farbe:</b> zeigt bei einem sichtbaren Netz die Verbindungsfunktionsstufe (dunkel = höher), bei mehreren Netzen, welches Netz es ist. Die Legende auf der Karte schaltet um.</li>
           <li><b>Linienstärke:</b> je dicker, desto höher die Verbindungsfunktionsstufe.</li>
+          <li><b>Warum liegt eine Straße im Netz?</b> Ein Klick auf die Strecke zeigt, welche Verbindungen darüber laufen; ein Klick auf eine Verbindung hebt ihre Route hervor.</li>
           <li><b>Reihenfolge:</b> Das unterste Netz der Liste liegt auf der Karte oben.</li>
         </ul>
         <p><b>Grenzen:</b> Das Ergebnis ist ein Planungsvorschlag und ersetzt keine Prüfung vor Ort. Sowohl die Routenwahl als auch die Ergebnisse basieren auf offenen Methoden und Daten. Das reelle Routenwahlverhalten kann abweichen. Es beruht auf den erfassten Standorten, dem Datenstand des Netzes und den verwendeten Eingangsdaten.</p>
@@ -407,7 +437,7 @@
         <h3>Hinweise</h3>
         <p>Dieses Tool ist ein Forschungsprototyp. Alle Angaben und Ergebnisse sind ohne Gewähr und ersetzen keine fachliche Prüfung.</p>
         <!-- TODO: "Dissertation von Kuchhäuser (2026)" auf die Veröffentlichungsseite der Universitätsbibliothek verlinken, sobald verfügbar -->
-        <p>Die methodische Grundlage bildet die Dissertation von Kuchhäuser (2026).</p>
+        <p>Die methodische Grundlage bildet die Dissertation von Kuchhäuser (2026): „Modellgestütztes Netzplanungsverfahren für Lkw-Verkehre in Städten“.</p>
         <p>Das Tool wurde im Rahmen des Forschungsprojektes <a href="https://gut.uni-wuppertal.de/de/forschung/diversity/" target="_blank" rel="noopener">„Digitalisierung von Verkehrszeichen und Lkw-Führung in Städten“ (DiVerSity)</a> entwickelt.</p>
         <p>Fördergeber: Ministerium für Umwelt, Naturschutz und Verkehr des Landes Nordrhein-Westfalen, Bezirksregierung Düsseldorf im Rahmen der Richtlinien zur Förderung der Vernetzten Mobilität und des Mobilitätsmanagements (FöRi-MM)</p>
       </section>
@@ -448,14 +478,14 @@
 
       <div class="auswertung-row">
         <strong>Auswertung: Verbindungsbezogen</strong>
-        <p class="hint">Exportiert immer alle bislang gebildeten Netzzustände, im aktuell in der Auswertung gewählten Modus (Absolut/Relativ %).</p>
+        <p class="hint">Exportiert immer alle bislang gebildeten Netze, je Netz eine Spalte, im aktuell in der Auswertung gewählten Modus (Absolut/Relativ %).</p>
         <button type="button" id="verbindungsbezogen-csv-btn" disabled>Als CSV exportieren</button>
         <p class="hint" id="verbindungsbezogen-csv-hint"></p>
       </div>
 
       <div class="auswertung-row">
         <strong>Auswertung: Netzbezogen</strong>
-        <p class="hint">Exportiert immer alle bislang gebildeten Netzzustände, im aktuell in der Auswertung gewählten Modus (Absolut/Relativ %).</p>
+        <p class="hint">Exportiert immer alle bislang gebildeten Netze, je Netz eine Spalte, im aktuell in der Auswertung gewählten Modus (Absolut/Relativ %).</p>
         <button type="button" id="netzbezogen-csv-btn" disabled>Als CSV exportieren</button>
         <p class="hint" id="netzbezogen-csv-hint"></p>
       </div>
@@ -475,7 +505,55 @@
   </details>
   </div>
 </div>
+<dialog id="regeln-dialog" aria-labelledby="regeln-titel">
+  <h3 id="regeln-titel">Verflechtungsregeln</h3>
+  <p>Die Regeln legen fest, welche Punkte miteinander verbunden werden und mit welcher Verbindungsfunktionsstufe
+    (VFS I = höchste Bedeutung, „–“ = keine Verbindung). Der Standard folgt der Dissertation von Kuchhäuser
+    (Kapitel 5.5 und 5.6, Tabelle 16). Sie stützt sich dabei auf die RIN 2008 und auf Thiemermanns Regeln für die
+    zwischengemeindliche Güterverkehrsplanung. Die VFS wirkt auf Darstellung und Auswertung, nicht auf die Routenwahl.</p>
+
+  <h4>Quell-/Zielverkehre</h4>
+  <table id="regeln-tabelle-quell_ziel"></table>
+  <p><b>Wie:</b> Jede Zentralität wird mit jedem Anbindungspunkt einer zulässigen Straßenklasse verbunden. Die VFS
+    richtet sich nach der Hierarchiestufe der Zentralität.</p>
+  <p><b>Warum:</b> Die VFS wird aus der zwischengemeindlichen Netzplanung übernommen, damit beide Planungsebenen
+    zusammenpassen. Je bedeutender ein Standort, desto höherrangig die Straßen, an die er angebunden wird. Die
+    Straßenklassen sind die Ersatzregel, wenn kein funktional gegliedertes zwischengemeindliches Netz vorliegt.
+    Verbunden wird mit allen passenden Punkten, nicht nur mit dem nächsten: Liegt ein Ziel in der Gegenrichtung,
+    zeigt sich so, wo eine planerisch nicht gewollte Route durch sensible Bereiche entsteht.</p>
+
+  <h4>Binnenverkehre</h4>
+  <table id="regeln-tabelle-binnen"></table>
+  <p><b>Wie:</b> Alle Zentralitäten werden paarweise verbunden, unabhängig von ihrer Stufe als VFS IV.</p>
+  <p><b>Warum:</b> Fahrten zwischen Standorten entstehen als Direktverkehr, über das Depot eines
+    Logistikdienstleisters oder als Teil einer Sammel- oder Verteiltour. Deshalb wird jede Zentralität mit jeder
+    verbunden. Eine hohe Bedeutung lässt sich daraus nicht ableiten: Zwischen einem Chemiepark und einem
+    Automobilstandort, beide Stufe A, besteht etwa kein maßgeblicher Güteraustausch.</p>
+  <p class="hint">Noch nicht umgesetzt: Die Dissertation verbindet logistische Knoten (Seehäfen, Binnenhäfen,
+    Anlagen des kombinierten Verkehrs) untereinander und mit Zentralitäten der Stufen A bis C entsprechend ihrer
+    Hierarchiestufe.</p>
+
+  <h4>Durchgangsverkehre</h4>
+  <table id="regeln-tabelle-durchgang"></table>
+  <p><b>Wie:</b> Alle Anbindungspunkte werden paarweise verbunden. Die niedrigerrangige der beiden Straßenklassen
+    bestimmt die VFS.</p>
+  <p><b>Warum:</b> Fahrten ohne Quelle oder Ziel im Planungsraum belasten das Netz, wenn sie durch bebaute Gebiete
+    führen. Ihre Einstufung folgt derselben Logik wie die Anbindung der Zentralitäten.</p>
+  <p class="hint">Noch nicht umgesetzt: Laut Dissertation kann ein Paar entfallen, wenn eine wahrscheinliche Route
+    kein bebautes Gebiet durchquert. Der Planer bildet immer alle Paare.</p>
+
+  <div class="regeln-knoepfe">
+    <button type="button" id="regeln-standard-btn">Auf Standard zurücksetzen</button>
+    <span></span>
+    <button type="button" id="regeln-abbrechen-btn">Abbrechen</button>
+    <button type="button" id="regeln-ok-btn">Übernehmen</button>
+  </div>
+</dialog>
+
+<script src="verkehrszeichen.js"></script>
 <script src="app.js"></script>
+<script src="regeln.js"></script>
+<script src="relationen.js"></script>
 <script src="projekt.js"></script>
 </body>
 </html>

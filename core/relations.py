@@ -3,6 +3,9 @@
 Verbindungsregeln der Verflechtungsmatrix (Kapitel 5.5/5.6 der Dissertation):
 Quell-/Zielverkehre, Binnenverkehre und Durchgangsverkehre.
 
+Die Regeln lassen sich ueber den Parameter ``regeln`` anpassen (siehe
+standard_regeln()); ohne Angabe gilt das unten Beschriebene.
+
 Arbeitet bewusst auf einfachen Records (list[dict]) statt GeoDataFrames, ohne
 jede Abhaengigkeit (auch nicht geopandas), damit dieselbe Matching-Logik sowohl
 im externen Subprocess (netzbildung_batch.py, liest GeoPackages via geopandas)
@@ -60,6 +63,60 @@ STRASSENKLASSE_RANG = {BUNDESSTRASSE: 1, LANDESSTRASSE: 2, KREISSTRASSE: 3, SONS
 VFS_BY_RANG = {1: "I", 2: "II", 3: "III", 4: "IV"}
 
 
+VFS_STUFEN = ["I", "II", "III", "IV"]
+
+# Anpassbare Verbindungsregeln. Je Verkehrsart: welche Paarungen verbunden werden
+# und mit welcher VFS; eine fehlende (oder leere) Paarung bildet keine Relation.
+#   quell_ziel: {Hierarchiestufe: {Strassenklasse: VFS}}
+#   binnen:     {"A/B": VFS}                          (ungerichtet)
+#   durchgang:  {"Bundesstrasse/Landesstrasse": VFS}  (ungerichtet)
+
+
+def _paar(a, b, reihenfolge):
+    return "/".join(sorted((a, b), key=reihenfolge.index))
+
+
+def standard_regeln():
+    """Die Regeln der Dissertation (Tabelle 16, Variante ohne gegliedertes Netz)."""
+    return {
+        "quell_ziel": {
+            h: {k: VFS_BY_HIERARCHIESTUFE[h] for k in STRASSENKLASSEN if k in ALLOWED_STRASSENKLASSEN[h]}
+            for h in HIERARCHIESTUFEN
+        },
+        "binnen": {
+            _paar(a, b, HIERARCHIESTUFEN): "IV"
+            for i, a in enumerate(HIERARCHIESTUFEN) for b in HIERARCHIESTUFEN[i:]
+        },
+        "durchgang": {
+            _paar(a, b, STRASSENKLASSEN): VFS_BY_RANG[max(STRASSENKLASSE_RANG[a], STRASSENKLASSE_RANG[b])]
+            for i, a in enumerate(STRASSENKLASSEN) for b in STRASSENKLASSEN[i:]
+        },
+    }
+
+
+def pruefe_regeln(regeln):
+    """Liefert vollstaendige Regeln; fehlende Verkehrsarten erhalten den Standard."""
+    standard = standard_regeln()
+    if regeln is None:
+        return standard
+    if not isinstance(regeln, dict) or set(regeln) - set(standard):
+        raise ValueError("Verflechtungsregeln: unbekannter Aufbau.")
+    ergebnis = dict(standard)
+    for art, werte in regeln.items():
+        if not isinstance(werte, dict):
+            raise ValueError("Verflechtungsregeln: '{0}' ist keine Zuordnung.".format(art))
+        if art == "quell_ziel":
+            if set(werte) - set(HIERARCHIESTUFEN) or not all(isinstance(z, dict) for z in werte.values()):
+                raise ValueError("Verflechtungsregeln: ungueltige Hierarchiestufe bei Quell-/Zielverkehren.")
+            eintraege = [(k in STRASSENKLASSEN, v) for zeile in werte.values() for k, v in zeile.items()]
+        else:
+            eintraege = [(k in standard[art], v) for k, v in werte.items()]
+        if not all(bekannt and (not v or v in VFS_STUFEN) for bekannt, v in eintraege):
+            raise ValueError("Verflechtungsregeln: ungueltige Paarung oder VFS bei '{0}'.".format(art))
+        ergebnis[art] = werte
+    return ergebnis
+
+
 def _id_of(record, fallback_index):
     value = record.get("id")
     return value if value not in (None, "") else fallback_index
@@ -115,32 +172,35 @@ def _relation(relation_id, verkehrsart, von_typ, von_id, von_name, von_lon, von_
     }
 
 
-def build_quell_ziel_relationen(zentralitaeten, anbindungspunkte, start_id=1):
+def build_quell_ziel_relationen(zentralitaeten, anbindungspunkte, start_id=1, regeln=None):
     """Zentralitaet x Anbindungspunkt, gefiltert nach Hierarchiestufe/Strassenklasse."""
     validate_zentralitaeten(zentralitaeten)
     validate_anbindungspunkte(anbindungspunkte)
+    je_stufe = pruefe_regeln(regeln)["quell_ziel"]
 
     relations = []
     relation_id = start_id
     for z_idx, z in enumerate(zentralitaeten):
         hierarchiestufe = z["hierarchiestufe"]
-        allowed = ALLOWED_STRASSENKLASSEN[hierarchiestufe]
+        zeile = je_stufe.get(hierarchiestufe, {})
         for p_idx, p in enumerate(anbindungspunkte):
-            if p["strassenklasse"] not in allowed:
+            vfs = zeile.get(p["strassenklasse"])
+            if not vfs:
                 continue
             relations.append(_relation(
                 relation_id, "quell_ziel",
                 "zentralitaet", _id_of(z, z_idx), _name_of(z), z["lon"], z["lat"],
                 "anbindungspunkt", _id_of(p, p_idx), _name_of(p), p["lon"], p["lat"],
-                hierarchiestufe, p["strassenklasse"], VFS_BY_HIERARCHIESTUFE[hierarchiestufe],
+                hierarchiestufe, p["strassenklasse"], vfs,
             ))
             relation_id += 1
     return relations
 
 
-def build_binnenverkehr_relationen(zentralitaeten, start_id=1):
-    """Alle Zentralitaeten paarweise (ungerichtet), VFS grundsaetzlich IV."""
+def build_binnenverkehr_relationen(zentralitaeten, start_id=1, regeln=None):
+    """Zentralitaeten paarweise (ungerichtet), im Standard alle mit VFS IV."""
     validate_zentralitaeten(zentralitaeten)
+    je_paar = pruefe_regeln(regeln)["binnen"]
 
     relations = []
     relation_id = start_id
@@ -148,19 +208,23 @@ def build_binnenverkehr_relationen(zentralitaeten, start_id=1):
     for i in range(n):
         for j in range(i + 1, n):
             z1, z2 = zentralitaeten[i], zentralitaeten[j]
+            vfs = je_paar.get(_paar(z1["hierarchiestufe"], z2["hierarchiestufe"], HIERARCHIESTUFEN))
+            if not vfs:
+                continue
             relations.append(_relation(
                 relation_id, "binnen",
                 "zentralitaet", _id_of(z1, i), _name_of(z1), z1["lon"], z1["lat"],
                 "zentralitaet", _id_of(z2, j), _name_of(z2), z2["lon"], z2["lat"],
-                "{0}/{1}".format(z1["hierarchiestufe"], z2["hierarchiestufe"]), "", "IV",
+                "{0}/{1}".format(z1["hierarchiestufe"], z2["hierarchiestufe"]), "", vfs,
             ))
             relation_id += 1
     return relations
 
 
-def build_durchgangsverkehr_relationen(anbindungspunkte, start_id=1):
-    """Alle Anbindungspunkte paarweise (ungerichtet); VFS nach niedrigerrangiger Strassenklasse."""
+def build_durchgangsverkehr_relationen(anbindungspunkte, start_id=1, regeln=None):
+    """Anbindungspunkte paarweise (ungerichtet); im Standard VFS nach niedrigerrangiger Strassenklasse."""
     validate_anbindungspunkte(anbindungspunkte)
+    je_paar = pruefe_regeln(regeln)["durchgang"]
 
     relations = []
     relation_id = start_id
@@ -168,19 +232,22 @@ def build_durchgangsverkehr_relationen(anbindungspunkte, start_id=1):
     for i in range(n):
         for j in range(i + 1, n):
             p1, p2 = anbindungspunkte[i], anbindungspunkte[j]
-            rang = max(STRASSENKLASSE_RANG[p1["strassenklasse"]], STRASSENKLASSE_RANG[p2["strassenklasse"]])
+            vfs = je_paar.get(_paar(p1["strassenklasse"], p2["strassenklasse"], STRASSENKLASSEN))
+            if not vfs:
+                continue
             relations.append(_relation(
                 relation_id, "durchgang",
                 "anbindungspunkt", _id_of(p1, i), _name_of(p1), p1["lon"], p1["lat"],
                 "anbindungspunkt", _id_of(p2, j), _name_of(p2), p2["lon"], p2["lat"],
-                "", "{0}/{1}".format(p1["strassenklasse"], p2["strassenklasse"]), VFS_BY_RANG[rang],
+                "", "{0}/{1}".format(p1["strassenklasse"], p2["strassenklasse"]), vfs,
             ))
             relation_id += 1
     return relations
 
 
 def build_verflechtungsmatrix(zentralitaeten, anbindungspunkte,
-                               include_quell_ziel=True, include_binnen=True, include_durchgang=True):
+                               include_quell_ziel=True, include_binnen=True, include_durchgang=True,
+                               regeln=None):
     """
     Baut die vollstaendige Verflechtungsmatrix aus den gewuenschten Verkehrsarten
     mit einer durchgehenden relation_id-Nummerierung (Reihenfolge: Quell-/Ziel,
@@ -197,17 +264,17 @@ def build_verflechtungsmatrix(zentralitaeten, anbindungspunkte,
     next_id = 1
 
     if include_quell_ziel and anbindungspunkte:
-        part = build_quell_ziel_relationen(zentralitaeten, anbindungspunkte, start_id=next_id)
+        part = build_quell_ziel_relationen(zentralitaeten, anbindungspunkte, start_id=next_id, regeln=regeln)
         relations += part
         next_id += len(part)
 
     if include_binnen:
-        part = build_binnenverkehr_relationen(zentralitaeten, start_id=next_id)
+        part = build_binnenverkehr_relationen(zentralitaeten, start_id=next_id, regeln=regeln)
         relations += part
         next_id += len(part)
 
     if include_durchgang and anbindungspunkte:
-        part = build_durchgangsverkehr_relationen(anbindungspunkte, start_id=next_id)
+        part = build_durchgangsverkehr_relationen(anbindungspunkte, start_id=next_id, regeln=regeln)
         relations += part
         next_id += len(part)
 

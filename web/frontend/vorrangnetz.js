@@ -1,4 +1,4 @@
-// Vorrangnetz ableiten (experimentell) -- eigenes Fenster, siehe WEB_SPEC.md.
+// Vorrangrouten ableiten (experimentell) -- eigenes Fenster, siehe WEB_SPEC.md.
 // Das Hauptfenster uebergibt ein Ergebnisnetz per localStorage (nur Way-IDs
 // mit hoechster VFS); das Backend liefert Geometrie und Attribute.
 //
@@ -21,13 +21,6 @@ const BREITE_AUSDRUCK = ["match", ["get", "vfs"], "I", VFS_BREITE.I, "II", VFS_B
 const RESTRIKTION_MIN_ZOOM = 11;
 const OSM_NETZ_MIN_ZOOM = 11;
 const OSM_NETZ_ALLE_ZOOM = 13; // darunter nur Hauptverkehrsstrassen
-const RESTRIKTION_TEXT = {
-  verbot: "Fahrverbot",
-  anlieger: "Anlieger frei",
-  richtung: "Richtungssperre",
-  begrenzung: "Grenzwert unter Maßen des Bemessungs-Lkw",
-};
-
 const statusEl = document.getElementById("status");
 const map = new maplibregl.Map({
   container: "map",
@@ -51,10 +44,41 @@ function findeWeg(id) {
   return kandidaten.find((k) => k.properties.osm_id === id) || extras.get(id) || null;
 }
 
-function restriktionText(code) {
-  return (code || "").split(",").filter(Boolean).map((c) => RESTRIKTION_TEXT[c] || c).join(", ");
+// Restriktion eines Ways als Popup-Inhalt: die Zeichen aus SEVAS zu dieser
+// OSM-Way-ID (im kleinen Ausschnitt um den Mauszeiger abgefragt), sonst die
+// Angabe aus OpenStreetMap ohne Zeichennummer.
+const zeichenCache = new Map(); // osm_id -> Promise auf die SEVAS-Eigenschaften
+
+function ladeZeichen(osmId, lngLat) {
+  if (!zeichenCache.has(osmId)) {
+    const d = 0.001;
+    const params = new URLSearchParams({
+      min_lon: lngLat.lng - d, min_lat: lngLat.lat - d, max_lon: lngLat.lng + d, max_lat: lngLat.lat + d,
+    });
+    zeichenCache.set(osmId, fetch(`/api/sevas_wfs?${params}`)
+      .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
+      .then((daten) => daten.features.map((f) => f.properties).filter((p) => Number(p.osm_id) === Number(osmId)))
+      .catch(() => { zeichenCache.delete(osmId); return null; }));
+  }
+  return zeichenCache.get(osmId);
 }
 
+function zeigeRestriktion(popup, p, lngLat) {
+  const titel = [p.name, p.ref].filter(Boolean).join(" / ");
+  popup.vzOsmId = p.osm_id;
+  popup.setHTML(`<div class="vz-popup">${titel ? `<strong>${vzEsc(titel)}</strong><br>` : ""}Lade Verkehrszeichen ...</div>`);
+  ladeZeichen(p.osm_id, lngLat).then((zeichen) => {
+    if (popup.vzOsmId !== p.osm_id) return; // Zeiger ist schon woanders
+    popup.setHTML(zeichen && zeichen.length ? vzPopupHtml(titel, zeichen) : vzOhneZeichenHtml(titel, p.restriktion));
+  });
+}
+
+let klickPopup = null;
+function oeffneRestriktionPopup(p, lngLat) {
+  klickPopup?.remove();
+  klickPopup = new maplibregl.Popup({ closeOnClick: true }).setLngLat(lngLat).addTo(map);
+  zeigeRestriktion(klickPopup, p, lngLat);
+}
 function kriterienAktiv() {
   const aktiv = {};
   document.querySelectorAll("[data-kriterium]").forEach((cb) => {
@@ -141,11 +165,11 @@ function zeigeInfo(props) {
     ["Straßenklasse (OSM)", props.highway],
     ["VFS", props.vfs || "– (außerhalb des Ergebnisnetzes)"],
     ["Länge", `${Math.round(props.len_m)} m`],
-    ["Restriktionsfrei", props.restriktionsfrei ? "ja" : `nein (${restriktionText(props.restriktion)})`],
+    ["Restriktionsfrei", props.restriktionsfrei ? "ja" : "nein"],
     ["Unsensibel", props.unsensibel ? "ja" : "nein"],
     ["Anbaufrei", props.anbaufrei ? "ja" : "nein"],
     ["Hauptverkehrsstraße", props.hvs ? "ja" : "nein"],
-    ["Vorrangnetz", props.vorrang ? "ja" : "nein"],
+    ["Vorrangroute", props.vorrang ? "ja" : "nein"],
   ];
   document.getElementById("info").innerHTML = zeilen.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
 }
@@ -163,7 +187,7 @@ async function ladeKandidaten() {
   }
   if (!uebergabe || !uebergabe.features) {
     document.getElementById("quelle").textContent = "Kein Ergebnisnetz übergeben.";
-    fehler("Bitte im Hauptfenster bei einem Ergebnisnetz auf „★ Vorrangnetz ableiten“ klicken.");
+    fehler("Bitte im Hauptfenster bei einem Ergebnisnetz auf „Vorrangrouten ableiten“ klicken.");
     return;
   }
   quelleLabel = uebergabe.label || "";
@@ -358,10 +382,8 @@ map.on("load", () => {
   map.on("mouseenter", "osmnetz-treffer", () => (map.getCanvas().style.cursor = "pointer"));
   map.on("mouseleave", "osmnetz-treffer", () => (map.getCanvas().style.cursor = ""));
   map.on("click", "restriktionen-linien", (e) => {
-    const p = e.features[0].properties;
-    if (!kandidatenIds.has(p.osm_id)) {
-      fehler("Segment mit Restriktion: gehört nicht zum Vorrangnetz und lässt sich nicht aufnehmen.");
-    }
+    fehler("");
+    oeffneRestriktionPopup(e.features[0].properties, e.lngLat);
   });
 
   map.on("click", "kandidaten-treffer", (e) => {
@@ -378,8 +400,9 @@ map.on("load", () => {
     if (!element) return;
     const aktiv = kriterienAktiv();
     if (!element.properties.restriktionsfrei) {
-      fehler("Segment mit Restriktion: gehört nicht zum Vorrangnetz und lässt sich nicht aufnehmen.");
+      fehler("");
       zeigeInfo(element.properties);
+      oeffneRestriktionPopup(element.properties, e.lngLat);
       return;
     }
     fehler("");
@@ -396,13 +419,12 @@ map.on("load", () => {
   const restriktionPopup = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
   map.on("mousemove", "restriktionen-linien", (e) => {
     const p = e.features[0].properties;
-    restriktionPopup
-      .setLngLat(e.lngLat)
-      .setHTML(
-        `<strong>${[p.name, p.ref].filter(Boolean).join(" / ") || "ohne Namen"}</strong><br>` +
-        `${restriktionText(p.restriktion)}<br><small>OSM-Way ${p.osm_id}</small>`
-      )
-      .addTo(map);
+    if (klickPopup?.isOpen()) return;
+    restriktionPopup.setLngLat(e.lngLat);
+    if (!restriktionPopup.isOpen() || restriktionPopup.vzOsmId !== p.osm_id) {
+      restriktionPopup.addTo(map);
+      zeigeRestriktion(restriktionPopup, p, e.lngLat);
+    }
   });
   map.on("mouseleave", "restriktionen-linien", () => restriktionPopup.remove());
 

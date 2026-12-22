@@ -235,6 +235,9 @@ jeweils **Fallback-Variante ohne vorgegliedertes zwischengemeindliches Netz**.
 Jede der drei Verkehrsarten kann in der GUI (Checkboxen) bzw. per CLI-Flag
 unabhängig ein-/ausgeschaltet werden; alle sind standardmäßig aktiv.
 
+Die folgenden Regeln sind der Standard (`standard_regeln()`). Sie lassen sich über den Parameter `regeln` von
+`build_verflechtungsmatrix()` bzw. `--verflechtungsregeln` (JSON-Datei) je Paarung ändern oder abschalten.
+
 #### 5.5.1 Quell-/Zielverkehre (`verkehrsart = "quell_ziel"`)
 
 Zentralität ↔ Anbindungspunkt. Jede Zentralität wird mit **jedem** kompatiblen

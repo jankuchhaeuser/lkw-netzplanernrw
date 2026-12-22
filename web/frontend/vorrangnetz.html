@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8" />
-<title>Vorrangnetz ableiten – Lkw-NetzplanerNRW (experimentell)</title>
+<title>Vorrangrouten ableiten – Lkw-NetzplanerNRW (experimentell)</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <link href="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.css" rel="stylesheet" />
 <script src="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.js"></script>
@@ -88,7 +88,7 @@
     <div id="karten-legende" class="karten-box">
       <div class="legende" id="vorrang-legende">
         <strong>Legende</strong>
-      <div><span class="linie" style="border-top: 5px solid #1b9e77"></span>Vorrangnetz</div>
+      <div><span class="linie" style="border-top: 5px solid #1b9e77"></span>Vorrangrouten</div>
       <div><span class="linie" style="border-top: 5px solid #9c27b0"></span>manuell hinzugefügt</div>
       <div><span class="linie" style="border-top: 5px solid #f28e2b"></span>manuell entfernt</div>
       <div><span class="linie" style="border-top: 3px solid #4d4d4d"></span>Ergebnisnetz, nicht markiert</div>
@@ -101,15 +101,15 @@
   </div>
   <div id="panel">
     <h2>Lkw-NetzplanerNRW</h2>
-    <h3 class="seitentitel">Vorrangnetz ableiten<span class="badge">experimentell</span></h3>
+    <h3 class="seitentitel">Vorrangrouten ableiten<span class="badge">experimentell</span></h3>
     <p class="hint" id="quelle">Lade Ergebnisnetz ...</p>
 
     <details class="schritt" name="schritt" id="schritt-vorrang" open>
-      <summary><span class="schritt-nr">1</span> Vorrangnetz</summary>
+      <summary><span class="schritt-nr">1</span> Vorrangrouten</summary>
       <fieldset>
         <legend>Kriterien</legend>
     <label class="kriterium fest"><input type="checkbox" checked disabled /> Restriktionsfrei (immer)
-      <small>Strecken mit Lkw-Durchfahrtsbeschränkungen sowie allgemeinen Durchfahrtsbeschränkungen gehören nie zum Vorrangnetz.</small></label>
+      <small>Strecken mit Lkw-Durchfahrtsbeschränkungen sowie allgemeinen Durchfahrtsbeschränkungen gehören nie zu den Vorrangrouten.</small></label>
     <p class="hint" style="margin-top:8px">Alle angehakten Kriterien müssen zutreffen. Je mehr Haken, desto kleiner der Vorschlag.</p>
     <label class="kriterium"><input type="checkbox" data-kriterium="unsensibel" /> Unsensibel
       <small>nicht als sensibel gekennzeichnet (Wohnen, Mischgebiet u. a. im Umkreis von 15 m)</small></label>
@@ -126,7 +126,7 @@
       </fieldset>
     <div class="box">
       <div id="statistik">–</div>
-      <p class="hint" style="margin-top:6px">Der Vorschlag lässt sich von Hand ändern: Ein Klick auf ein Segment nimmt es in das Vorrangnetz auf oder entfernt es. Auch Segmente außerhalb des Ergebnisnetzes lassen sich aufnehmen (ab Zoomstufe 11 sichtbar).</p>
+      <p class="hint" style="margin-top:6px">Der Vorschlag lässt sich von Hand ändern: Ein Klick auf ein Segment nimmt es in die Vorrangrouten auf oder entfernt es. Auch Segmente außerhalb des Ergebnisnetzes lassen sich aufnehmen (ab Zoomstufe 11 sichtbar).</p>
       <button type="button" id="reset-btn" disabled>Manuelle Änderungen zurücksetzen</button>
     </div>
 
@@ -140,12 +140,12 @@
 
     <details class="schritt" name="schritt" id="schritt-wirkung">
       <summary><span class="schritt-nr">2</span> Wirkung</summary>
-      <p class="hint" id="wirkung-intro">Die Relationen der Eingangsmatrix werden auf das OSM-Straßennetz umgelegt: einmal ohne (Nullfall) und einmal mit Vorrangnetz. Die Kantenfarbe zeigt, ob eine Kante gegenüber dem Nullfall mehr oder weniger Relationen aufnimmt.</p>
+      <p class="hint" id="wirkung-intro">Die Relationen der Eingangsmatrix werden auf das OSM-Straßennetz umgelegt: einmal ohne (Nullfall) und einmal mit Vorrangrouten. Die Kantenfarbe zeigt, ob eine Kante gegenüber dem Nullfall mehr oder weniger Relationen aufnimmt.</p>
 
       <p class="hint" id="wirkung-eingang" style="margin:0"></p>
       <p class="hint" id="wirkung-netz-hinweis" style="margin:2px 0 0"></p>
       <div class="box">
-        <label for="einfluss"><strong>Einfluss des Vorrangnetzes auf das Routing</strong></label>
+        <label for="einfluss"><strong>Einfluss der Vorrangrouten auf das Routing</strong></label>
         <div class="slider-zeile">
           <input type="range" id="einfluss" min="0" max="1" step="0.05" value="0.25" />
           <output id="einfluss-wert" for="einfluss">0,25</output>
@@ -157,15 +157,15 @@
         <button type="button" id="wirkung-btn" disabled>Wirkung berechnen</button>
         <p class="veraltet" id="wirkung-grund" hidden></p>
         <progress id="wirkung-fortschritt" max="1" value="0" hidden></progress>
-        <div class="veraltet" id="wirkung-veraltet" hidden>Das Vorrangnetz wurde seit der Berechnung geändert. Bitte neu berechnen.</div>
+        <div class="veraltet" id="wirkung-veraltet" hidden>Die Vorrangrouten wurden seit der Berechnung geändert. Bitte neu berechnen.</div>
       </div>
 
       <div class="notiz">
-        <p><strong>Hinweis:</strong> Ob und wie stark ein Vorrangnetz bei der Routenwahl berücksichtigt wird, hängt von der Implementierung des jeweiligen Navigationsanbieters ab. Die Berechnung bildet eine übliche Umsetzung ab (höherer Widerstand auf den Straßen außerhalb der Vorrangroute) und ist keine Prognose für ein bestimmtes Produkt.</p>
+        <p><strong>Hinweis:</strong> Ob und wie stark Vorrangrouten bei der Routenwahl berücksichtigt werden, hängt von der Implementierung des jeweiligen Navigationsanbieters ab. Die Berechnung bildet eine übliche Umsetzung ab (höherer Widerstand auf den Straßen außerhalb der Vorrangroute) und ist keine Prognose für ein bestimmtes Produkt.</p>
         <p>Die Ergebnisse beziehen sich auf die Eingangsmatrix. Diese enthält keine Anzahl an Fahrten je Relation; jede Relation wird einmal umgelegt.</p>
         <details>
           <summary>Verlagerungswirkung</summary>
-          <p>Je nach Nutzerdichte der Anwendungen kann das Vorrangnetz zusätzlichen Verkehr aufnehmen müssen. Es sollte dafür geeignet sein oder ertüchtigt werden; eine begleitende Evaluation der Verlagerungswirkung wird empfohlen.</p>
+          <p>Je nach Nutzerdichte der Anwendungen können die Vorrangrouten zusätzlichen Verkehr aufnehmen müssen. Sie sollten dafür geeignet sein oder ertüchtigt werden; eine begleitende Evaluation der Verlagerungswirkung wird empfohlen.</p>
         </details>
         <details>
           <summary>Einordnung des Standardwerts</summary>
@@ -181,7 +181,7 @@
     <details class="schritt" name="schritt" id="schritt-export">
       <summary><span class="schritt-nr">3</span> Export</summary>
     <div class="box">
-      <p class="hint">GeoPackage mit allen Segmenten des Ergebnisnetzes. Das Feld <code>vorrang</code> trennt das Vorrangnetz vom Rest.</p>
+      <p class="hint">GeoPackage mit allen Segmenten des Ergebnisnetzes. Das Feld <code>vorrang</code> trennt die Vorrangrouten vom Rest.</p>
       <label>Dateiname <input type="text" id="dateiname" placeholder="optional, sonst automatisch erzeugt" /></label>
       <button type="button" id="export-btn" disabled>Als GeoPackage exportieren</button>
     </div>
@@ -190,6 +190,7 @@
     <div id="status"></div>
   </div>
 </div>
+<script src="verkehrszeichen.js"></script>
 <script src="vorrangnetz.js"></script>
 <script src="vorrangnetz_wirkung.js"></script>
 </body>
